@@ -24,7 +24,19 @@ function SessionLab({ctx}: {ctx: any}) {
   const profile = useValue(host.state.focusedSessionProfile);
   const sessionId = stored || runtime || 'scratch';
   const bridge = useMemo<VoiceLabBridge>(() => makeBridge(ctx, sessionId, profile), [ctx, sessionId, profile]);
-  return <VoiceLab key={`${profile}:${sessionId}`} bridge={bridge} />;
+  const theme = useHostTheme();
+  return <VoiceLab key={`${profile}:${sessionId}`} bridge={bridge} theme={theme} />;
+}
+
+/** The painted theme from the SDK, so the page follows theme and light/dark switches without
+ *  watching the app's DOM. Older SDKs without useTheme fall back to the page's own detection. */
+function useHostTheme(): {key: string; dark: boolean} | undefined {
+  const useTheme = (sdk as any).useTheme as undefined | (() => any);
+  if (!useTheme) return undefined;
+  const t = useTheme();
+  const mode = t?.renderedMode ?? t?.resolvedMode;
+  if (mode !== 'dark' && mode !== 'light') return undefined;
+  return {key: String(t?.themeName ?? ''), dark: mode === 'dark'};
 }
 
 function makeBridge(ctx: any, sessionId: string, profile: string): VoiceLabBridge {
