@@ -31,9 +31,12 @@ const USER_PRESETS = 'voicePresets';
 
 interface Props {
   bridge: VoiceLabBridge;
+  /** The host's painted theme (Hermes Desktop: from the SDK's useTheme). When given, the
+   *  theme-derived colours follow it instead of watching the page for theme changes. */
+  theme?: {key: string; dark: boolean};
 }
 
-export default function VoiceLab({bridge}: Props) {
+export default function VoiceLab({bridge, theme}: Props) {
   const audio = useMemo(() => new VoiceAudio(), []);
   useEffect(() => () => void audio.dispose(), [audio]);
   const status = useAudioStatus(audio);
@@ -69,7 +72,7 @@ export default function VoiceLab({bridge}: Props) {
   const projectRef = useRef(project);
   projectRef.current = project;
   const rootRef = useRef<HTMLDivElement>(null);
-  useOpaqueInk(rootRef);
+  useOpaqueInk(rootRef, theme);
 
   // ---- Load, persist, and follow agent edits ----------------------------
   useEffect(() => {

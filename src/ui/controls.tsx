@@ -184,7 +184,8 @@ function parseRgb(css: string): [number, number, number, number] | null {
  * seams in the portrait, so resolve opaque equivalents (composited over the
  * page background) and keep them current when the theme changes.
  */
-export function useOpaqueInk(ref: React.RefObject<HTMLElement | null>) {
+export function useOpaqueInk(ref: React.RefObject<HTMLElement | null>, theme?: {key: string; dark: boolean}) {
+  const themeKey = theme ? `${theme.key}:${theme.dark ? 'dark' : 'light'}` : null;
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
@@ -207,11 +208,21 @@ export function useOpaqueInk(ref: React.RefObject<HTMLElement | null>) {
       const skin = solid('var(--ui-bg-elevated, #fff)');
       if (ink) root.style.setProperty('--hvl-ink', ink);
       const lum = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2];
-      if (lum < 110) root.dataset.dark = '1';
+      if (theme ? theme.dark : lum < 110) root.dataset.dark = '1';
       else delete root.dataset.dark;
       if (skin) root.style.setProperty('--hvl-skin', skin);
     };
     update();
+    if (theme) {
+      // Hermes Desktop re-renders this on every theme change (useTheme). The host repaints its
+      // tokens in the same commit, so read them again once that frame has painted.
+      const frame = requestAnimationFrame(update);
+      return () => {
+        cancelAnimationFrame(frame);
+        probe.remove();
+      };
+    }
+    // Standalone page: no host to ask, so follow the document's own theme switches.
     const mo = new MutationObserver(update);
     mo.observe(document.documentElement, {attributes: true, attributeFilter: ['class', 'style', 'data-theme']});
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -221,5 +232,5 @@ export function useOpaqueInk(ref: React.RefObject<HTMLElement | null>) {
       mq.removeEventListener('change', update);
       probe.remove();
     };
-  }, [ref]);
+  }, [ref, themeKey]);
 }

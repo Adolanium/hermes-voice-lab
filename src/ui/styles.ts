@@ -42,7 +42,7 @@ export const CSS = `
 .hvl-title h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.15; }
 .hvl-title input { all: unset; font-size: 12px; color: var(--hvl-fg3); min-width: 60px; max-width: 320px; border-bottom: 1px dashed transparent; }
 .hvl-title input:hover, .hvl-title input:focus { border-bottom-color: var(--hvl-line); color: var(--hvl-fg2); }
-.hvl-actions { max-width: 850px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hvl-actions { max-width: 960px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hvl-status { display: inline-flex; align-items: center; gap: 7px; font: 500 11px var(--hvl-mono); color: var(--hvl-fg3); letter-spacing: 0.02em; padding: 0 4px; }
 .hvl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--hvl-fg4); }
 .hvl-dot.is-running { background: var(--hvl-good); box-shadow: 0 0 0 3px color-mix(in oklab, var(--hvl-good) 22%, transparent); }
@@ -282,6 +282,13 @@ export const CSS = `
 .hvl-key.is-black.is-down { background: var(--hvl-accent); }
 .hvl-key .hint { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 9px; color: var(--hvl-fg4); }
 .hvl-key.is-black .hint { color: color-mix(in oklab, var(--hvl-skin) 55%, transparent); }
+/* Dark themes: ink is light there, so keep the piano reading as a piano (white keys lighter than
+   the surface, black keys darker) instead of inverting it. */
+.hvl-root[data-dark] .hvl-key:not(.is-black) { background: color-mix(in oklab, var(--hvl-ink) 16%, var(--hvl-skin)); }
+.hvl-root[data-dark] .hvl-key:not(.is-black).is-down { background: color-mix(in oklab, var(--hvl-accent) 40%, var(--hvl-skin)); }
+.hvl-root[data-dark] .hvl-key.is-black { background: color-mix(in oklab, #000 62%, var(--hvl-skin)); box-shadow: 0 0 0 1px var(--hvl-line); color: var(--hvl-fg3); }
+.hvl-root[data-dark] .hvl-key.is-black .hint { color: var(--hvl-fg3); }
+.hvl-root[data-dark] .hvl-key.is-black.is-down { background: var(--hvl-accent); }
 
 .hvl-toast { position: fixed; right: 22px; bottom: 22px; z-index: 50; display: flex; gap: 10px; align-items: center; padding: 10px 12px 10px 14px; border-radius: 10px;
   border: 1px solid var(--hvl-line); background: var(--ui-bg-elevated, #fff); box-shadow: 0 8px 30px rgba(0,0,0,.14); font-size: 12.5px; max-width: 420px; animation: hvl-rise .2s ease-out; }
