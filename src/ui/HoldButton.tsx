@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 
 /** Momentary control with independent touch/key ownership and cancellation. */
-export function HoldButton({label, onHold}: {label: string; onHold: (source: string, on: boolean) => void}) {
+export function HoldButton({label, icon, onHold}: {label: string; icon?: React.ReactNode; onHold: (source: string, on: boolean) => void}) {
   const held = useRef(new Set<string>());
   const callback = useRef(onHold);
   callback.current = onHold;
@@ -35,5 +35,5 @@ export function HoldButton({label, onHold}: {label: string; onHold: (source: str
     onLostPointerCapture={e => change(`pointer:${e.pointerId}`, false)}
     onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); change(`key:${e.key}`, true); } }}
     onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); change(`key:${e.key}`, false); } }}
-    onBlur={releaseAll}>{label}</button>;
+    onBlur={releaseAll}>{icon}{label}</button>;
 }

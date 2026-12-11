@@ -1,6 +1,6 @@
 {
   "name": "hermes-voice-lab",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Articulatory voice synthesizer plugin for Hermes Desktop",
@@ -12,6 +12,8 @@
     "test:engine": "cargo test --release --manifest-path engine/Cargo.toml",
     "typecheck": "tsc --noEmit -p .",
     "dev": "node scripts/build.mjs --assets-only && vite",
+    "build:offline": "node scripts/build-offline.mjs",
+    "test:browser": "npm run build:offline && node scripts/test-browser.mjs",
     "build:web": "node scripts/build.mjs --assets-only && vite build",
     "package": "node scripts/package.mjs",
     "calibrate": "cargo run --release --manifest-path engine/Cargo.toml --bin calibrate > src/core/vowels.generated.json"

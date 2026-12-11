@@ -9,6 +9,7 @@ import type {Formant} from '../core/engine';
 export interface SoundName {
   symbol: string;
   label: string;
+  example?: string;
   kind: 'vowel' | 'stop' | 'nasal' | 'fricative' | 'approximant' | 'silent';
 }
 
@@ -71,5 +72,5 @@ export function nameSound(input: {
     }
   }
   const nasal = input.nasalShare > 0.15 ? ' · nasalized' : '';
-  return {symbol: best.symbol + (input.nasalShare > 0.15 ? '̃' : ''), label: `nearest vowel · as in “${best.example}”${nasal}`, kind: 'vowel'};
+  return {symbol: best.symbol + (input.nasalShare > 0.15 ? '̃' : ''), label: `nearest vowel · as in “${best.example}”${nasal}`, kind: 'vowel', example: best.example};
 }

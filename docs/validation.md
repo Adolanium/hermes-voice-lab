@@ -1,5 +1,17 @@
 # Validation
 
+## Instrument and loop deck (0.7.0)
+
+The current checks use the shipped WebAssembly engine. Run `npm ci` and `npm run build` before testing. The engine tests also need Rust.
+
+- `npm test` includes the duet’s lyric alignment, held-note ownership, restoration after a score, stereo capture across worklet blocks, sample-accurate overdub placement, beat wraparound, gain and mute in WAV export, and rotation of the airway sections.
+- `npx playwright install chromium` installs the browser for `npm run test:browser`. Set `PWEXEC` to use an existing Chromium executable. The test builds the offline page and opens it from disk. It checks four viewport sizes, both themes, a keyboard performance, nasal closure, rotation controls, the sequencer handoff, four loop layers, undo, one-cycle stereo export, audio restart, a Clip studio WAV excerpt, and startup with storage blocked. No external HTTP requests are expected.
+- The 0.7.0 archive passed `hermes plugins validate` after extraction into a temporary profile. A separate Chromium smoke test loaded the built Desktop plugin with a simulated SDK, sent a project update, played the agent’s song and switched conversations. The old deck and audio state cleared on the switch.
+
+The native Desktop results below predate this interface. The new checks do not cover a live gateway session, a native Desktop window or a physical MIDI device.
+
+## Earlier host and engine validation
+
 Tested on 2026-11-08 on macOS 27.2 (arm64). Hermes Desktop was the official app built from `NousResearch/hermes-agent` at `ee6db222660c84e4ba2cf158108f0e6fed9afe34` (Desktop v0.23.0, Electron 44). Desktop launched its own gateway from the machine's published backend checkout (revision `2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19`) even with `HERMES_DESKTOP_HERMES_ROOT` set. Plugin validation and registry checks ran against the pinned `ee6db22` source. All testing used a disposable `HERMES_HOME` and Electron user-data folder. The live Hermes configuration and installed plugins were not modified.
 
 ## Automated

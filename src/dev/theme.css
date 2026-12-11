@@ -1,16 +1,19 @@
-/* Development preview only: stand-ins for Hermes Desktop theme tokens. */
+/* Standalone paper and ink palettes. Desktop supplies its own SDK colors. */
 :root {
-  --ui-bg-editor: #f7f6f2; --ui-bg-elevated: #ffffff; --ui-bg-tertiary: #efede7; --ui-bg-quaternary: #e7e4dc;
-  --ui-text-primary: #16151a; --ui-text-secondary: #45434d; --ui-text-tertiary: #75727e; --ui-text-quaternary: #a19ea8;
-  --ui-stroke-primary: #cfcbc2; --ui-stroke-secondary: #dedad1; --ui-stroke-tertiary: #ebe8e0;
-  --ui-accent: #5b5bd6; --ui-red: #d64545; --ui-green: #2f9e6e; --ui-yellow: #c99a1d; --ui-orange: #d9772b; --ui-cyan: #2a9bb5;
-  --font-sans: ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+  --ui-bg-editor: #f1f0ec; --ui-bg-elevated: #fffefa; --ui-bg-tertiary: #f6f5f1; --ui-bg-quaternary: #e7e4dc;
+  --ui-text-primary: #20201f; --ui-text-secondary: #464642; --ui-text-tertiary: #696960; --ui-text-quaternary: #84837b;
+  --ui-stroke-primary: #c9c7bd; --ui-stroke-secondary: #d9d7d0; --ui-stroke-tertiary: #e8e6de;
+  --ui-accent: #dc431b; --ui-red: #c8302a; --ui-green: #157753; --ui-yellow: #c99a1d; --ui-orange: #b56b18; --ui-cyan: #2a9bb5;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", Menlo, Consolas, monospace;
 }
 :root[data-theme="dark"] {
-  --ui-bg-editor: #131317; --ui-bg-elevated: #1b1b21; --ui-bg-tertiary: #202027; --ui-bg-quaternary: #282830;
-  --ui-text-primary: #ecebf2; --ui-text-secondary: #bdbbc6; --ui-text-tertiary: #8d8a98; --ui-text-quaternary: #615e6b;
-  --ui-stroke-primary: #3a3944; --ui-stroke-secondary: #2e2d36; --ui-stroke-tertiary: #24232b;
-  --ui-accent: #8f8cff;
+  color-scheme: dark;
+  --ui-bg-editor: #161717; --ui-bg-elevated: #222323; --ui-bg-tertiary: #292a2a; --ui-bg-quaternary: #353636;
+  --ui-text-primary: #faf8ef; --ui-text-secondary: #d5d4cb; --ui-text-tertiary: #afafa6; --ui-text-quaternary: #98988f;
+  --ui-stroke-primary: #565754; --ui-stroke-secondary: #424340; --ui-stroke-tertiary: #363735;
+  --ui-accent: #ff855e; --ui-green: #50ce96; --ui-red: #ff7974; --ui-orange: #ffb67b;
 }
 html, body { margin: 0; background: var(--ui-bg-editor); color: var(--ui-text-primary); font-family: var(--font-sans); }
-#root { height: 100vh; }
+#root { height: 100vh; height: 100dvh; }

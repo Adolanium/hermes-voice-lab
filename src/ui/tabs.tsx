@@ -5,6 +5,7 @@ import type {Patch} from '../core/params';
 import type {Plan, SongPlan} from '../core/planner';
 import type {Mode, Project} from '../core/project';
 import {PlayPanel, SingPanel, SpeakPanel} from './panels';
+import {Icon} from './controls';
 import {BeatPanel} from './BeatPanel';
 import {BestiaryPanel} from './BestiaryPanel';
 import type {Score} from '../core/engine';
@@ -15,6 +16,9 @@ export type Tab = Mode | 'bestiary';
 interface Props {
   project: Project;
   mode: Tab;
+  presets: React.ReactNode;
+  controls: boolean;
+  onVowel: (shape: Patch) => void;
   onMode: (m: Tab) => void;
   onCall: (score: Score) => void;
   live: Record<string, number> | null;
@@ -54,20 +58,31 @@ interface Props {
   beatStep: number;
 }
 
-const TABS: Array<[Tab, string, string]> = [['play', 'Play', 'Hold a shape and play notes'], ['speak', 'Speak', 'Phrases and phonemes'], ['sing', 'Sing', 'Lyrics on a melody'], ['beat', 'Beat', 'Beatbox pads and steps'], ['bestiary', 'Bestiary', 'Animal calls']];
+const TABS: Array<[Exclude<Tab, 'ensemble'>, string, string]> = [['play', 'Play', 'Hold a shape and play notes'], ['speak', 'Speak', 'Phrases and phonemes'], ['sing', 'Sing', 'Lyrics on a melody'], ['beat', 'Beat', 'Beatbox pads and steps'], ['bestiary', 'Bestiary', 'Animal calls']];
 
 export function PlaySpeakSingTabs(p: Props) {
   return (
     <section className="hvl-card hvl-console" aria-label="Instrument">
-      <div className="hvl-tabs" role="tablist">
+      <div className="hvl-tabs" role="tablist" aria-label="Instrument mode">
         {TABS.map(([m, label, hint]) => (
-          <button key={m} role="tab" aria-selected={p.mode === m} className={`hvl-tab ${p.mode === m ? 'is-active' : ''}`} onClick={() => p.onMode(m)} title={hint}>
-            {label}
+          <button key={m} role="tab" aria-selected={p.mode === m} className={`hvl-tab ${p.mode === m ? 'is-active' : ''}`} onClick={() => p.onMode(m)} title={hint} tabIndex={p.mode === m ? 0 : -1}
+            onKeyDown={e => {
+              const arrows = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+              if (!arrows.includes(e.key)) return;
+              e.preventDefault();
+              const index = TABS.findIndex(([key]) => key === m);
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 :
+                (index + (e.key === 'ArrowLeft' ? -1 : 1) + TABS.length) % TABS.length;
+              p.onMode(TABS[next][0]);
+              (e.currentTarget.parentElement!.children[next] as HTMLElement).focus();
+            }}>
+            {Icon[m === 'play' ? 'voice' : m]}{label}
           </button>
         ))}
       </div>
+      {p.presets}
       {p.mode === 'play' && (
-        <PlayPanel project={p.project} live={p.live} agentKeys={p.agentKeys} onVoice={p.onVoice} onShape={p.onShape} onTouch={p.onTouch} onArticulation={p.onArticulation} holding={p.holding} onHold={p.onHold}
+        <PlayPanel controls={p.controls} onVowel={p.onVowel} project={p.project} live={p.live} agentKeys={p.agentKeys} onVoice={p.onVoice} onShape={p.onShape} onTouch={p.onTouch} onArticulation={p.onArticulation} holding={p.holding} onHold={p.onHold}
           latch={p.latch} onLatch={p.onLatch} running={p.running} />
       )}
       {p.mode === 'speak' && (

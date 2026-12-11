@@ -2,6 +2,7 @@
  * AudioWorklet processor: owns one engine instance on the audio thread.
  * Only renders and applies messages; no planning, I/O or drawing here.
  */
+import {Capture, type Stereo} from '../performance/loops';
 import {Engine, type Score} from '../core/engine';
 import type {ParamName, Patch} from '../core/params';
 
@@ -96,3 +97,41 @@ class VoiceProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor('hermes-voice-lab', VoiceProcessor);
+
+// Pass the combined instruments through unchanged. The main thread supplies
+// bounded scratch buffers and receives them back by transfer, never by copy.
+declare const currentFrame: number;
+class CaptureProcessor extends AudioWorkletProcessor {
+  private take: Capture | null = null;
+  private id = 0;
+  constructor() {
+    super();
+    this.port.onmessage = ({data}) => {
+      if (data.type === 'arm') {
+        this.id = data.id;
+        this.take = new Capture(data.channels as Stereo);
+      } else if (data.type === 'finish') this.finish();
+      else this.take = null;
+    };
+  }
+  private finish() {
+    if (!this.take) return;
+    const {start, written, channels} = this.take;
+    this.take = null;
+    this.port.postMessage({type: 'take', id: this.id, start, written, channels}, channels.map(c => c.buffer));
+  }
+  process(inputs: Float32Array[][], outputs: Float32Array[][]) {
+    const [left, right = left] = inputs[0];
+    if (!left) return true;
+    outputs[0][0].set(left);
+    outputs[0][1].set(right);
+    if (this.take) {
+      const armed = this.take.start < 0;
+      const full = this.take.push(left, right, currentFrame);
+      if (armed && this.take.start >= 0) this.port.postMessage({type: 'start', id: this.id, start: this.take.start});
+      if (full) this.finish();
+    }
+    return true;
+  }
+}
+registerProcessor('hermes-voice-capture', CaptureProcessor);

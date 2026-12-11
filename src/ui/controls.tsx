@@ -4,17 +4,44 @@ import {PARAM_ID, PARAMS, type ParamName} from '../core/params';
 import type {Telemetry, VoiceAudio} from './audio';
 
 export function Mark() {
-  // Original glyph: a vocal-fold "eye" opening around a single wave.
   return (
-    <svg className="hvl-mark" viewBox="0 0 34 34" aria-hidden>
-      <circle cx="17" cy="17" r="15.5" fill="none" stroke="currentColor" strokeWidth="1.3" opacity="0.35" />
-      <path d="M5 17 C 10 9, 24 9, 29 17 C 24 25, 10 25, 5 17 Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M8.5 17 C 11 13.5 12.5 13.5 14 17 S 17 20.5 19 17 S 22.5 13.5 25.5 17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <svg className="hvl-mark" viewBox="0 0 40 40" aria-hidden>
+      <path d="M3 18v4M8.6 12v16M14.3 5v30M20 12v16M25.7 9v22M31.4 15v10M37 18v4"
+        fill="none" stroke="currentColor" strokeWidth="3.7" strokeLinecap="round" />
     </svg>
   );
 }
 
+const line = (path: string) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={path} />
+  </svg>
+);
+
 export const Icon = {
+  cube: line('M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10'),
+  voice: line('M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4'),
+  speak: line('M8 6a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0zM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-3 0h6'),
+  sing: line('M9 17.5V5l12-2v12.5M9 9l12-2M9 17.5a3.5 2.7 0 1 1-7 0 3.5 2.7 0 1 1 7 0m12-2a3.5 2.7 0 1 1-7 0 3.5 2.7 0 1 1 7 0'),
+  beat: line('M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z'),
+  bestiary: line('M7 14q5-8 10 0c6 7-1 7-3 6q-2-1-4 0c-4 1-8 0-3-6zM6 10a2 2.5 0 1 1-4 0 2 2.5 0 0 1 4 0M11 6a2 2.5 0 1 1-4 0 2 2.5 0 0 1 4 0M17 6a2 2.5 0 1 1-4 0 2 2.5 0 0 1 4 0M22 10a2 2.5 0 1 1-4 0 2 2.5 0 0 1 4 0'),
+  studio: line('M2.5 5.5H16v13H2.5zM16 10l6-3v10l-6-3'),
+  tune: line('M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M10 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0'),
+  folder: line('M3 18V5h6l2 2h9v3M3 19l2-9h17l-2 9z'),
+  left: line('M15 5l-7 7 7 7'),
+  right: line('M9 5l7 7-7 7'),
+  down: line('M5 9l7 7 7-7'),
+  close: line('M6 6l12 12M6 18L18 6'),
+  moon: line('M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12z'),
+  sun: line('M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2'),
+  keys: line('M2 5h20v14H2zM7 5v8h2V5m-1 8v6m7-14v8h2V5m-1 8v6'),
+  layers: line('M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5'),
+  scope: line('M2 12h5l3-9 4 18 3-9h5'),
+  mute: line('M3 9h4l5-4v14l-5-4H3zM16 9l6 6m-6 0 6-6'),
+  hum: line('M2 12q2.5-10 5 0t5 0 5 0 5 0'),
+  seal: line('M2 12h20M6 9l4-3 2 1 2-1 4 3M6 15q6 5 12 0'),
+  roll: line('M3 12c0-9 14-9 14 0s-11 8-11 1c0-5 7-6 7-1q0 3-3 2M17 12h4'),
+  growl: line('M2 12h3l1-5 3 11 2-15 3 18 2-13 2 7 2-3h2'),
   power: <svg viewBox="0 0 16 16"><path d="M8 1.5v6M4.4 3.6a5.5 5.5 0 1 0 7.2 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>,
   play: <svg viewBox="0 0 16 16"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor" /></svg>,
   stop: <svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>,

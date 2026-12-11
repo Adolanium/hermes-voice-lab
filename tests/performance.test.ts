@@ -199,3 +199,32 @@ test('releasing a key under a held portrait keeps the voice without re-sounding 
   assert.deepEqual(calls.slice(count).map(v => v[0]), ['claim'], 'nothing but the claim: the shape keeps sounding');
   assert.equal(gates(calls).at(-1), 1);
 });
+
+test('shape previews use the preset pitch and respect held notes', () => {
+  const {controller: c, calls} = setup();
+  c.previewShape();
+  const patch = calls.find(v => v[0] === 'patch')![1] as {pitch: number};
+  assert.ok(Math.abs(patch.pitch - 212) < 1e-6);
+  c.previewShape();
+  c.noteOn('key', 64);
+  const count = calls.length;
+  c.previewShape();
+  assert.equal(calls.length, count);
+  c.noteOff('key');
+  assert.deepEqual(gates(calls), [1, 0]);
+});
+
+test('stopped and completed scores both restore the instrument without sounding a note', () => {
+  for (const complete of [true, false]) {
+    const {controller: c, calls} = setup();
+    c.play({score});
+    if (complete) c.completePlayback(); else c.stop();
+    assert.equal(c.getSnapshot().playback, false);
+    const [name, value] = calls.at(-1)!;
+    const patch = value as Record<string, number>;
+    assert.equal(name, 'patch');
+    assert.equal(patch.pitch, 212);
+    assert.equal(patch.tongueX, 0.4);
+    assert.equal(patch.gate, 0);
+  }
+});

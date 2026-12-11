@@ -119,7 +119,20 @@ The cavity in front of each source sets the spectrum's peaks. Bursts are not gen
 - The portrait's lower face is bent, not cut: `src/ui/faceRig.ts` moves every point of the traced artwork with smooth weights. Points below the lip line rotate about the jaw hinge, with the weight easing off across the cheek, behind the jaw and down the neck. The lower lip follows its own lip-gap angle, so the lips can stay shut on b, p and m while the jaw is open. Rounding pushes both lips forward. The open mouth (cavity, upper teeth, tongue) is drawn between the warped lip lines. The weights are computed once; a frame costs about 0.6 ms.
 - Stage mode (`src/ui/stage.tsx`) is a pure function of the song clock and the lyric cues: floating syllables, music notes, head bob and tilt, karaoke line. On stage the lips move more while singing.
 - `scripts/render-video.mjs` + `video.html` (development only) render the engine offline in one pass, record the engine's telemetry at the middle of every video frame, step the portrait through those frames in headless Chromium and mux the screenshots with the same audio in ffmpeg. Air particles run on that fixed clock with a seeded generator, so videos are reproducible.
-- Styling uses only Hermes theme tokens, so the portrait's ink follows the theme (light: black ink on paper; dark: the white-ink variant).
+- The Desktop surface follows Hermes theme tokens. The standalone page follows the system preference until the user selects a theme.
+- The 3D airway projects a chain of 44 oral cells, a variable port and 30 nasal cells onto a rotatable orthographic view. Ring radii are derived from area. Oral areas, port area, tract length and the two branches’ energies come from the engine. The fixed nasal profile mirrors `nasal_areas()` in Rust. The centerline is an illustration.
+
+### Live loop deck
+
+Both singer nodes feed a pass-through capture worklet. Loop sources connect downstream, before the analyser and monitor gain. This keeps the backing track audible during overdubs without copying it into new takes. The worklet waits for the first audible sample on either channel and transfers the preallocated stereo buffers back to the main thread when full or finished. Each take carries a revision so a late result after cancellation cannot add a layer.
+
+The first layer fixes the frame count and sample rate. For a beat, the engine renders a complete score, then folds the consonant pickup and reverb tail around the exact pattern boundary. Live overdubs use the first captured frame’s position relative to the downbeat. A short fade smooths the splice. Playback schedules each source against the audio clock with an offset that accounts for time spent handling the result.
+
+The deck belongs to a single Voice Lab view. Closing the audio context stops playback while retaining the buffers for a restart at the same rate. Closing the view releases them. The project schema, agent payloads and gateway storage contain no loop PCM. Export sums unmuted layers at their chosen levels and scales both channels together only when the peak exceeds full scale.
+
+### Standalone distribution
+
+`scripts/build-offline.mjs` packs the standalone React entry, styles, runtime assets, stage artwork and notices into one HTML file. Chromium restricts blob worklet imports on local file origins, so this entry loads the embedded audio processor from a data URL when opened from disk. Hosted and Desktop builds use blob URLs.
 
 ## Agent side (`__init__.py`, `voice_backend.py`, `tts.py`)
 

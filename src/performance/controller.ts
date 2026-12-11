@@ -1,5 +1,5 @@
 import type {Score} from '../core/engine';
-import {defaultPatch, midiToHz, type ParamName, type Patch} from '../core/params';
+import {defaultPatch, hzToMidi, midiToHz, type ParamName, type Patch} from '../core/params';
 import {isVowel, PHONEMES, type Phone} from '../core/phonemes';
 import {planLiveOff, planLiveOn, type LyricCue} from '../core/planner';
 
@@ -15,8 +15,8 @@ export interface PerformanceAudio {
 }
 export interface Syllable {phones: Phone[]; text: string}
 interface Note {midi: number; syllable?: Syllable}
-export interface Playback {score: Score; cues?: LyricCue[]; loop?: boolean; second?: {score: Score; voice: Patch}}
-export interface PerformanceState {holding: boolean; latch: boolean; notes: number[]; cues: LyricCue[]; playback: boolean}
+export interface Playback {beat?: number; score: Score; cues?: LyricCue[]; loop?: boolean; second?: {score: Score; voice: Patch}}
+export interface PerformanceState {beat?: number; holding: boolean; latch: boolean; notes: number[]; cues: LyricCue[]; playback: boolean}
 
 /** One monophonic instrument. Sources release only what they own. Explicit playback
  * replaces live input; the next live input interrupts playback. Startup is cancellable. */
@@ -45,7 +45,7 @@ export class PerformanceController {
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   getSnapshot = () => this.state;
   private emit() {
-    this.state = {holding: this.holding, latch: this.latch, notes: [...this.notes.values()].map(n => n.midi), cues: this.cues, playback: !!this.playback};
+    this.state = {beat: this.playback?.beat, holding: this.holding, latch: this.latch, notes: [...this.notes.values()].map(n => n.midi), cues: this.cues, playback: !!this.playback};
     this.listeners.forEach(fn => fn());
   }
   private effective(patch: Patch): Patch {
@@ -109,8 +109,11 @@ export class PerformanceController {
     if (on) { this.cancelPreview(); this.playback = null; }
     this.reconcile();
   }
+  previewShape() {
+    this.preview(hzToMidi(this.options.patch().pitch ?? 210), 360);
+  }
   preview(midi: number, duration = 220) {
-    if (this.notes.size || this.touches.size || this.holding) return;
+    if (this.touches.size || this.holding || (this.notes.size && !this.notes.has('preview'))) return;
     this.cancelPreview();
     this.playback = null;
     const note = {midi};
@@ -140,7 +143,12 @@ export class PerformanceController {
     this.playback = null;
     this.appliedPlayback = null;
     this.cues = [];
+    this.restoreInstrument();
     this.emit();
+  }
+  /** Scores may end on an arbitrary phoneme, register or animal model. */
+  private restoreInstrument() {
+    if (this.audio.running) this.audio.patch({...defaultPatch(), ...this.options.patch(), gate: 0}, 30);
   }
   private clearInputs() {
     for (const source of this.overrides.keys()) this.articulation(source, null);
@@ -160,6 +168,7 @@ export class PerformanceController {
     this.livePhones = null;
     this.cues = [];
     this.audio.silence();
+    this.restoreInstrument();
     this.emit();
   };
   /** Bring the audio in line with the sources: playback, silence, or the latest live input. */
@@ -230,7 +239,7 @@ export class PerformanceController {
       return;
     }
     this.dropLiveScore();
-    this.audio.patch(this.effective({...this.options.patch(), ...(note ? {pitch: midiToHz(note.midi)} : {})}), 20);
+    this.audio.patch(this.effective({...defaultPatch(), ...this.options.patch(), ...(note ? {pitch: midiToHz(note.midi)} : {})}), 20);
     this.audio.set('gate', 1, 12);
   }
 

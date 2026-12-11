@@ -28,6 +28,8 @@ export const MANNER_COLORS: Record<string, string> = {
 };
 
 interface PlayProps {
+  controls: boolean;
+  onVowel: (shape: Patch) => void;
   project: Project;
   live: Record<string, number> | null;
   agentKeys: Set<string>;
@@ -42,7 +44,7 @@ interface PlayProps {
   running: boolean;
 }
 
-export function PlayPanel({project, live, agentKeys, onVoice, onShape, onTouch, onArticulation, holding, onHold, latch, onLatch, running}: PlayProps) {
+export function PlayPanel({controls, onVowel, project, live, agentKeys, onVoice, onShape, onTouch, onArticulation, holding, onHold, latch, onLatch, running}: PlayProps) {
   const sustainPointer = useRef<number | null>(null);
   const sustainControl = useRef({onHold, latch});
   sustainControl.current = {onHold, latch};
@@ -64,15 +66,32 @@ export function PlayPanel({project, live, agentKeys, onVoice, onShape, onTouch, 
   const set = (n: ParamName) => (v: number) => (VOICE_KEYS.has(n) ? onVoice({[n]: v}) : onShape({[n]: v}));
   const active = VOWEL_PRESETS.find(v => Object.entries(v.shape).every(([k, x]) => Math.abs((project.shape[k as ParamName] ?? -1) - (x as number)) < 0.02));
   const liveOf = (n: ParamName) => (running && live && !VOICE_KEYS.has(n) ? live[n] : undefined);
+  if (controls) return (
+    <div key="controls" className="hvl-panel hvl-controls">
+      {([
+        ['Voice source', SOURCE],
+        ['Voice quality', QUALITY],
+        ['Recording and output', [...RECORDING, ...OUTPUT]],
+        ['Mouth and body', SHAPE],
+      ] as Array<[string, ParamName[]]>).map(([label, names]) => (
+        <section key={label}>
+          <h3 className="hvl-kicker">{label}</h3>
+          <div className="hvl-sliders">
+            {names.map(n => <Slider key={n} name={n} value={value(n)} live={liveOf(n)} onChange={set(n)} agent={agentKeys.has(n)} />)}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
   return (
-    <div className="hvl-panel">
+    <div key="play" className="hvl-panel hvl-play">
       <div className="hvl-section-title">
-        <h3>Shape a vowel</h3>
-        <span>Pick a target, then drag the portrait or the pad</span>
+        <h3>Vowels</h3>
+        <span>Tap a vowel or drag the mouth</span>
       </div>
       <div className="hvl-vowels">
         {VOWEL_PRESETS.map(v => (
-          <button key={v.id} className={`hvl-vowel ${active?.id === v.id ? 'is-active' : ''}`} onClick={() => onShape(v.shape)} title={`/${v.ipa}/ as in “${v.example}”`}>
+          <button key={v.id} className={`hvl-vowel ${active?.id === v.id ? 'is-active' : ''}`} aria-pressed={active?.id === v.id} onClick={() => onVowel(v.shape)} title={`/${v.ipa}/ as in “${v.example}”`}>
             <b>{v.ipa}</b>
             <small>{v.example}</small>
           </button>
@@ -81,59 +100,38 @@ export function PlayPanel({project, live, agentKeys, onVoice, onShape, onTouch, 
       <div className="hvl-play-grid">
         <VowelPad x={project.shape.tongueX ?? 0.5} y={project.shape.tongueY ?? 0.5} liveX={live?.tongueX} liveY={live?.tongueY} running={running}
           onChange={onShape} onTouch={onTouch} />
-        <div style={{display: 'flex', flexDirection: 'column', gap: 10}}>
-          <div className="hvl-row">
-            <button className={`hvl-btn is-primary`} style={{flex: 1, height: 38}}
+        <div className="hvl-play-tools">
+          <div className="hvl-section-title">
+            <h3>Expression</h3>
+            <label className="hvl-check"><input type="checkbox" checked={latch} onChange={e => onLatch(e.target.checked)} /> Latch</label>
+          </div>
+          <button className="hvl-btn is-primary hvl-sustain"
               onPointerDown={e => { e.preventDefault(); if (sustainPointer.current !== null) return; sustainPointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); if (!latch) onHold(true); }}
               onPointerUp={releaseSustain} onPointerCancel={releaseSustain} onLostPointerCapture={releaseSustain}
+              onKeyDown={e => {
+                if (!latch && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) onHold(true); }
+              }}
+              onKeyUp={e => {
+                if (!latch && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); onHold(false); }
+              }}
+              onBlur={() => {if (!latch && sustainPointer.current === null && holding) onHold(false);}}
               onClick={() => latch && onHold(!holding)}
               aria-pressed={holding}>
               {Icon.play} {latch ? (holding ? 'Release' : 'Sustain') : holding ? 'Sounding…' : 'Hold to sound'}
-            </button>
-            <label className="hvl-check"><input type="checkbox" checked={latch} onChange={e => onLatch(e.target.checked)} /> Latch</label>
-          </div>
+          </button>
           <div className="hvl-articulations" aria-label="Hold to articulate">
             {([
               ['hum', 'Hum', {lipOpen: 0, velum: 1, voicing: 1}],
               ['seal', 'Seal lips', {lipOpen: 0, velum: 0}],
               ['roll', 'Roll', PHONEMES.RR.target],
               ['growl', 'Growl', {growl: 0.8}],
-            ] as Array<[string, string, Patch]>).map(([id, label, patch]) => <HoldButton key={id} label={label}
+            ] as Array<['hum' | 'seal' | 'roll' | 'growl', string, Patch]>).map(([id, label, patch]) => <HoldButton key={id} icon={Icon[id]} label={label}
               onHold={(source, on) => onArticulation(`${id}:${source}`, on ? patch : null)} />)}
           </div>
-          <span className="hvl-note">Hold a key, then hold an articulation.</span>
+          <span className="hvl-note">Hold a key and press an effect.</span>
           <BodyMorph value={bodyPosition(project.voice)} onChange={x => onVoice(bodyAt(x))} />
         </div>
       </div>
-      <details className="hvl-disclosure">
-        <summary>Voice source and quality</summary>
-        <div className="hvl-group">
-        <div className="hvl-sliders">
-          {SOURCE.map(n => <Slider key={n} name={n} value={value(n)} onChange={set(n)} agent={agentKeys.has(n)} />)}
-        </div>
-      </div>
-      <div className="hvl-group">
-        <div className="hvl-sliders">
-          {QUALITY.map(n => <Slider key={n} name={n} value={value(n)} onChange={set(n)} agent={agentKeys.has(n)} />)}
-        </div>
-      </div>
-      </details>
-      <details className="hvl-disclosure">
-        <summary>Recording and output</summary>
-        <div className="hvl-group">
-        <div className="hvl-sliders">
-          {[...RECORDING, ...OUTPUT].map(n => <Slider key={n} name={n} value={value(n)} onChange={set(n)} agent={agentKeys.has(n)} />)}
-        </div>
-      </div>
-      </details>
-      <details className="hvl-disclosure">
-        <summary>Detailed mouth and body controls</summary>
-        <div className="hvl-group">
-        <div className="hvl-sliders">
-          {SHAPE.map(n => <Slider key={n} name={n} value={value(n)} live={liveOf(n)} onChange={set(n)} agent={agentKeys.has(n)} />)}
-        </div>
-      </div>
-      </details>
     </div>
   );
 }
@@ -145,7 +143,7 @@ function BodyMorph({value, onChange}: {value: number; onChange: (x: number) => v
     <div className="hvl-slider" title="Morph the body: tract length, pharynx and throat. The note stays at its pitch.">
       <div className="hvl-slider-head">
         <label htmlFor="hvl-body-morph">Body</label>
-        <output htmlFor="hvl-body-morph">{value < -0.05 ? 'child' : value > 0.05 ? 'adult male' : 'hers'} · {bodyAt(value).tractLength!.toFixed(1)} cm</output>
+        <output htmlFor="hvl-body-morph">{value < -0.05 ? 'child' : value > 0.05 ? 'adult male' : 'Signature'} · {bodyAt(value).tractLength!.toFixed(1)} cm</output>
       </div>
       <input id="hvl-body-morph" className="hvl-range" type="range" min={-1000} max={1000} step={1} value={Math.round(value * 1000)}
         style={{'--p': `${fraction * 100}%`} as React.CSSProperties}
@@ -211,6 +209,12 @@ function VowelPad({x, y, liveX, liveY, running, onChange, onTouch}: {
   };
   return (
     <div className="hvl-vowel-control">
+      <div className="hvl-section-title">
+        <h3>Vowel pad</h3>
+        <label className="hvl-check" title="Move only the tongue instead of blending whole vowel shapes">
+          <input type="checkbox" checked={raw} onChange={e => { setRaw(e.target.checked); setPoint({x, y}); }} /> Raw tongue
+        </label>
+      </div>
       <div ref={ref} className="hvl-pad" role="group" aria-label={raw ? 'Raw tongue position' : 'Vowel morph pad'} tabIndex={0}
         onPointerDown={e => {
           if (pointer.current !== null) return;
@@ -238,13 +242,11 @@ function VowelPad({x, y, liveX, liveY, running, onChange, onTouch}: {
         {!raw && VOWEL_ANCHORS.map(v => (
           <span key={v.id} className="mark" style={{left: `${8 + v.x * 84}%`, top: `${8 + (1 - v.y) * 84}%`}}>{v.ipa}</span>
         ))}
-        <span className="axis" style={{left: 6, bottom: 4}}>back</span>
-        <span className="axis" style={{right: 6, bottom: 4}}>front</span>
-        <span className="axis" style={{left: 6, top: 4}}>high</span>
+        <span className="axis">← Back</span><span className="axis">Front →</span>
         <div className="puck" style={{left: `${8 + point.x * 84}%`, top: `${8 + (1 - point.y) * 84}%`}} />
         {running && liveX !== undefined && liveY !== undefined && <div className="live" style={{left: `${8 + liveX * 84}%`, top: `${8 + (1 - liveY) * 84}%`}} />}
       </div>
-      <label className="hvl-check" style={{marginTop: 6}}><input type="checkbox" checked={raw} onChange={e => { setRaw(e.target.checked); setPoint({x, y}); }} /> Raw tongue only</label>
+
     </div>
   );
 }
@@ -340,7 +342,7 @@ export function SpeakPanel({project, plan, onChange, onSpeak, onStop, playing, p
     return groups.map(g => ({...g, text: plan.words[Number(g.word)]?.text ?? ''}));
   }, [plan]);
   return (
-    <div className="hvl-panel">
+    <div className="hvl-panel hvl-speech">
       <div className="hvl-row" style={{justifyContent: 'space-between'}}>
         <Seg label="Input type" value={sp.phonemes ? 'ph' : 'text'} options={[['text', 'Text'], ['ph', 'Phonemes']]}
           onChange={v => onChange({phonemes: v === 'ph', text: v === 'ph' && !sp.phonemes ? PHONEME_EXAMPLE : sp.text})} />
@@ -391,7 +393,7 @@ export function SpeakPanel({project, plan, onChange, onSpeak, onStop, playing, p
       {plan && <GestureTimeline plan={plan} position={playing ? position : -1} />}
       <ConsonantChart current={trying && playing ? trying : current >= 0 && plan ? plan.segments[current].symbol : null} onTry={onTry} />
       <p className="hvl-note" style={{margin: 0}}>
-        English only: CMU dictionary words plus rule-based guesses for unknown words; ARPABET input for exact control. Speech is synthesized by the articulatory model and can sound robotic — intelligibility is still being improved.
+        Type English or Korean, or choose Phonemes for ARPABET and IPA. Highlighted words use a guessed pronunciation.
       </p>
     </div>
   );
@@ -642,7 +644,7 @@ export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan
     setNotes(notes.map((x, i) => (i === d.index ? n : x)));
   };
   return (
-    <div className="hvl-panel">
+    <div className="hvl-panel hvl-sing">
       {!!project.takes?.length && <div className="hvl-row">
         <label>Score <select aria-label="Score" className="hvl-input" value={project.activeTake ?? ''} onChange={e => onTake(e.target.value)}>
           <option value="">Main song</option>
@@ -653,7 +655,7 @@ export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan
         </select></label>}
         {project.activeTake && <button className="hvl-btn is-ghost" onClick={onRemoveTake}>Remove take</button>}
       </div>}
-      <div className="hvl-row" style={{justifyContent: 'space-between'}}>
+      <div className="hvl-row hvl-song-tools">
         <div className="hvl-row">
           {playing ? <button className="hvl-btn" onClick={onStop}>{Icon.stop} Stop</button>
             : <button className="hvl-btn is-primary" onClick={onSing} disabled={!ready || (!project.activeTake && !notes.length)}>{Icon.play} {project.activeTake ? 'Play take' : 'Sing'}</button>}
@@ -681,16 +683,16 @@ export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan
           <input ref={scoreInput} type="file" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar" style={{display: 'none'}} aria-label="Score file"
             onChange={e => { void importScore(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
-        <div className="hvl-row">
+        <div className="hvl-row hvl-tempo">
           <label className="hvl-note" htmlFor="hvl-bpm">Tempo</label>
           <input id="hvl-bpm" className="hvl-input" style={{width: 64}} type="number" min={30} max={240} value={song.bpm}
             onChange={e => { const v = Number(e.target.value); if (v >= 30 && v <= 240) onChange({bpm: v}); }} />
           <button className="hvl-btn is-ghost" onClick={() => { setNotes([]); setSelected(null); }} title="Clear all notes">{Icon.trash}</button>
         </div>
       </div>
-      <input className="hvl-input" value={song.lyrics} maxLength={LIMITS.lyrics} aria-label="Lyrics" placeholder="Lyrics — use hy-phens to split syllables, a lone - to hold a vowel; English, русский or 한국어"
+      <input className="hvl-input hvl-lyrics" value={song.lyrics} maxLength={LIMITS.lyrics} aria-label="Lyrics" placeholder="Lyrics — use hy-phens to split syllables, a lone - to hold a vowel; English, русский or 한국어"
         onChange={e => onChange({lyrics: e.target.value})} />
-      {word && <div className="hvl-row" style={{flexWrap: 'wrap'}}>
+      {word && <div className="hvl-row hvl-direction">
         <label>Direct word <select aria-label="Direct word" className="hvl-input" value={word.index} onChange={e => setWordIndex(Number(e.target.value))}>
           {words.map(w => <option key={w.index} value={w.index}>{w.label}{w.occurrence > 1 ? ` (${w.occurrence})` : ''}</option>)}
         </select></label>

@@ -2,7 +2,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {Score, TractResponse} from '../core/engine';
 import {STATE} from '../core/engine';
-import {midiToHz, noteName, hzToMidi, PARAM_NAMES, type ParamName, type Patch, VOICE_PARAMS} from '../core/params';
+import {noteName, hzToMidi, PARAM_NAMES, type ParamName, type Patch, VOICE_PARAMS} from '../core/params';
 import {lyricSyllables, planSong, planSpeech, type Plan, type SongPlan} from '../core/planner';
 import {PerformanceController} from '../performance/controller';
 import {jamMessage, PHRASE_GAP, PhraseRecorder, type JamAnswer} from '../performance/jam';
@@ -18,9 +18,13 @@ import {analysis, renderWav, VoiceAudio} from './audio';
 import {Icon, Mark, useAudioStatus, useOpaqueInk, useTelemetry} from './controls';
 import {ClipStudio} from './ClipStudio';
 import {nightWire} from '../core/ensemble';
+import {LoopDeckPanel} from './LoopDeck';
+import {OutputMeter, PresetBar, ResponseTrace} from './InstrumentTools';
+import {audition} from '../performance/audition';
 import {Keyboard} from './Keyboard';
 import {useMidi} from './midi';
 import {PlaySpeakSingTabs} from './tabs';
+import {TractView} from './TractView';
 import {Portrait, type Pose} from './Portrait';
 import {Airway, Glottal, Spectrum, Waveform} from './scopes';
 import {CSS} from './styles';
@@ -61,6 +65,8 @@ export default function VoiceLab({bridge, theme}: Props) {
   const [busy, setBusy] = useState('');
   const [userPresets, setUserPresets] = useState<Array<{name: string; voice: Patch}>>(() => bridge.storage.get(USER_PRESETS, []));
   const [typing, setTyping] = useState(false);
+  const [showModel, setShowModel] = useState(false);
+  const [controls, setControls] = useState(false);
   const [scopesOpen, setScopesOpen] = useState(false);
   // Live singing: each key press sings the next lyric syllable.
   const [liveSing, setLiveSing] = useState(false);
@@ -93,7 +99,7 @@ export default function VoiceLab({bridge, theme}: Props) {
         setAgentKeys(keys);
         setTimeout(() => live && setAgentKeys(new Set()), 5000);
         const what = changed?.length ? changed.slice(0, 5).join(', ') : 'the project';
-        setToast({text: `Hermes updated ${what}.`, action: p.mode !== 'play' && p.mode !== 'ensemble' ? {label: p.mode === 'sing' ? 'Sing it' : p.mode === 'beat' ? 'Play it' : 'Speak it', run: () => playMode(p.mode, p)} : undefined});
+        setToast({text: `Hermes updated ${what}.`, action: p.mode !== 'play' && p.mode !== 'ensemble' ? {label: p.mode === 'sing' ? 'Sing it' : p.mode === 'beat' ? 'Play it' : 'Speak it', run: () => playModeRef.current(p.mode, p)} : undefined});
       }
     });
     return () => {
@@ -302,10 +308,12 @@ export default function VoiceLab({bridge, theme}: Props) {
       second: mode === 'sing' ? duetScore(source, lexicon) ?? undefined : undefined,
     });
   };
+  const playModeRef = useRef(playMode);
+  playModeRef.current = playMode;
   const singAnswer = (answer: JamAnswer) => {
     if (!lexicon) return;
     const plan = planSong(answer.notes, answer.lyrics, lexicon, {bpm: answer.bpm, voice: projectRef.current.voice, style: projectRef.current.song.style});
-    performanceController.play({score: plan.score, cues: plan.cues});
+    performanceController.play({score: plan.score, cues: plan.cues, beat: 60 / answer.bpm});
   };
   const singAnswerRef = useRef(singAnswer);
   singAnswerRef.current = singAnswer;
@@ -384,6 +392,10 @@ export default function VoiceLab({bridge, theme}: Props) {
     performanceController.play({score: planSpeech(`AA1 ${symbol} AA1`, lexicon, {voice: projectRef.current.voice, phonemes: true}).score});
   };
   const stop = performanceController.stop;
+  const playDemo = () => {
+    if (!lexicon) return;
+    performanceController.play(audition(project.voice, lexicon));
+  };
   useEffect(() => {
     if (project.mode === 'ensemble') {
       stop();
@@ -475,7 +487,7 @@ export default function VoiceLab({bridge, theme}: Props) {
   const stage: StageState | undefined = stageOn ? {
     time: singing ? position : performance.now() / 1000,
     cues: singing ? performanceState.cues : [],
-    beat: activePlan?.sections.find(s => s.start <= position && position < s.end)?.beat || 60 / project.song.bpm,
+    beat: performanceState.beat ?? (activePlan?.sections.find(s => s.start <= position && position < s.end)?.beat || 60 / project.song.bpm),
     level,
     f0: singing && (params?.gate ?? 0) > 0.05 ? f0 : 0,
     singing,
@@ -493,12 +505,9 @@ export default function VoiceLab({bridge, theme}: Props) {
     const voice = builtin?.voice ?? user?.voice;
     if (!voice) return;
     onVoice(voice);
-    setToast({text: `Voice preset “${builtin?.name ?? user?.name}” applied.`});
   };
-  const [naming, setNaming] = useState<string | null>(null);
   const savePreset = (raw: string) => {
     const name = raw.trim().slice(0, 60);
-    setNaming(null);
     if (!name) return;
     const voice = Object.fromEntries(VOICE_PARAMS.map(k => [k, project.voice[k]])) as Patch;
     const next = [...userPresets.filter(p => p.name !== name), {name, voice}].slice(-40);
@@ -596,57 +605,64 @@ export default function VoiceLab({bridge, theme}: Props) {
     formants: model?.formants ?? [],
     frication: running && telemetry ? telemetry.state[STATE.frication] : 0,
     closed: airway.closed || (!running && areas[minIndex] < 0.004 && nasal < 0.01),
-    nasalShare: running ? airway.nasalShare : nasal > 0.01 ? (areas[minIndex] < 0.004 ? 1 : 0.3) : 0,
+    // At rest the measured flow is zero even with an open nasal port.
+    nasalShare: airway.gate > 0.05 ? airway.nasalShare : nasal > 0.01 ? (areas[minIndex] < 0.004 ? 1 : 0.3) : 0,
     minIndex,
     minArea: areas[minIndex],
-    sounding: running ? airway.gate > 0.05 : true,
+    sounding: !scorePlaying || airway.gate > 0.05,
   });
+  const note = noteName(hzToMidi(Math.max(30, f0)));
+  const underKey = scorePlaying && airway.gate > 0.1 && airway.voicing > 0.1 && f0 > 0 ? [Math.round(hzToMidi(f0))] : [];
   const statusText = status === 'running' ? `${(audio.sampleRate / 1000).toFixed(1)} kHz · live` : status === 'starting' ? 'starting…' : status === 'error' ? 'audio error' : 'audio off';
-  const formants = model?.formants.slice(0, 3) ?? [];
+  const formants = model?.formants.slice(0, 2) ?? [];
+  const currentExample = nowSound.example;
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
+  const switchTheme = () => {
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    setDark(!dark);
+    bridge.storage.set('theme', next);
+  };
+  const studio = project.mode === 'ensemble';
+  const files = <>
+    <button className="hvl-btn is-ghost" onClick={openProjectFile} title="Open a project file" aria-label="Open project" disabled={!loaded}>{Icon.folder}</button>
+    <button className="hvl-btn is-ghost" onClick={() => saveProjectFile().catch(e => setToast({text: 'Could not save project: ' + e.message}))}
+      title="Save the project as a file" aria-label="Save project" disabled={!loaded}>{Icon.save}</button>
+  </>;
 
   return (
     <div className="hvl-root" ref={rootRef} onFocusCapture={e => setTyping(['TEXTAREA', 'INPUT'].includes((e.target as HTMLElement).tagName) && (e.target as HTMLInputElement).type !== 'range')} onBlurCapture={() => setTyping(false)}>
       <style>{CSS}</style>
       <div className="hvl-shell">
         <header className="hvl-top">
-          <div className="hvl-brand">
-            <Mark />
-            <div className="hvl-title">
-              <h1>Voice Lab</h1>
-              <input aria-label="Project name" value={project.name} maxLength={120} onChange={e => update(p => ({...p, name: e.target.value}))} title={bridge.scopeLabel} />
-            </div>
+          <div className="hvl-brand"><Mark /><h1>Voice Lab</h1></div>
+          <div className="hvl-project">
+            <input aria-label="Project name" value={project.name} placeholder="Name this project" maxLength={120}
+              onChange={e => update(p => ({...p, name: e.target.value}))} title={bridge.scopeLabel} disabled={!loaded} />
+            {files}
           </div>
-          <div className="hvl-actions">
-            <button className={'hvl-btn '+(project.mode==='ensemble'?'is-on':'')} onClick={()=>{
-              stop(); setBestiary(false);
-              if(project.mode==='ensemble') update(p=>({...p, mode:returnMode.current}));
-              else {returnMode.current=project.mode; update(p=>({...p,mode:'ensemble', ensemble:p.ensemble ?? nightWire()}));}
-            }} disabled={!loaded}>{project.mode==='ensemble'?'Back to instrument':'Clip studio'}</button>
-            {project.mode!=='ensemble' && <>
-            <span className="hvl-status" title={audio.error || undefined}><span className={`hvl-dot is-${status}`} />{statusText}</span>
-            <button className={`hvl-btn ${running ? 'is-on' : ''}`} onClick={toggleAudio} aria-pressed={running}>{Icon.power} {running ? 'Audio on' : 'Start audio'}</button>
-            <label className="hvl-row" style={{gap: 4}} title="Monitor volume">
-              <span style={{color: 'var(--hvl-fg3)', display: 'inline-flex'}}>{Icon.volume}</span>
-              <input className="hvl-range" type="range" min={0} max={1.2} step={0.01} value={volume} style={{width: 70, '--p': `${(volume / 1.2) * 100}%`} as React.CSSProperties} onChange={e => setVolume(Number(e.target.value))} aria-label="Monitor volume" />
+          {!studio && <div className="hvl-monitor">
+            <OutputMeter analyser={running ? audio.analyser : null} />
+            <button className="hvl-btn is-ghost" onClick={toggleAudio} aria-pressed={running} disabled={status === 'starting'}
+              title={audio.error || statusText} aria-label={running ? 'Turn audio off' : 'Start audio'}>
+              <span className={`hvl-dot is-${status}`} />{running ? 'Audio on' : status === 'starting' ? 'Starting…' : status === 'error' ? 'Retry audio' : 'Audio off'}
+            </button>
+            <label title="Monitor volume">{Icon.volume}
+              <input className="hvl-range" type="range" min={0} max={1.2} step={0.01} value={volume}
+                style={{'--p': `${(volume / 1.2) * 100}%`} as React.CSSProperties}
+                onChange={e => setVolume(Number(e.target.value))} aria-label="Monitor volume" />
             </label>
-            <select className="hvl-select" value="" onChange={e => { applyPreset(e.target.value); e.target.value = ''; }} aria-label="Voice presets">
-              <option value="" disabled>Voice presets…</option>
-              <optgroup label="Built-in">{VOICE_PRESETS.map(p => <option key={p.id} value={p.id}>{p.name} — {p.description}</option>)}</optgroup>
-              {userPresets.length > 0 && <optgroup label="Saved">{userPresets.map(p => <option key={p.name} value={`user:${p.name}`}>{p.name}</option>)}</optgroup>}
-            </select>
-            {naming === null ? (
-              <button className="hvl-btn" onClick={() => setNaming(project.name)} title="Save the current voice as a preset">{Icon.save} Preset</button>
-            ) : (
-              <form className="hvl-row" style={{gap: 4}} onSubmit={e => { e.preventDefault(); savePreset(naming); }}>
-                <input className="hvl-input" autoFocus value={naming} maxLength={60} aria-label="Preset name" style={{width: 150}}
-                  onChange={e => setNaming(e.target.value)} onKeyDown={e => e.key === 'Escape' && setNaming(null)} />
-                <button className="hvl-btn is-primary" type="submit">Save</button>
-              </form>
-            )}
-            </>}
-            <button className="hvl-btn is-ghost" onClick={openProjectFile} title="Open a project file">{Icon.upload}</button>
-            <button className="hvl-btn is-ghost" onClick={saveProjectFile} title="Save the project as a file">{Icon.save}</button>
-            {project.mode!=='ensemble' && <button className="hvl-btn is-primary" onClick={exportWav} disabled={!!busy || !loaded}>{Icon.download} {busy || 'Export WAV'}</button>}
+          </div>}
+          <div className="hvl-actions">
+            {bridge.kind === 'standalone' && <button className="hvl-btn is-ghost hvl-theme" onClick={switchTheme}
+              aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>{dark ? Icon.sun : Icon.moon}</button>}
+            <button className={'hvl-btn '+(studio ? 'is-on' : '')} onClick={() => {
+              stop(); setBestiary(false);
+              if (studio) update(p => ({...p, mode: returnMode.current}));
+              else {returnMode.current = project.mode; update(p => ({...p, mode: 'ensemble', ensemble: p.ensemble ?? nightWire()}));}
+            }} disabled={!loaded}>{studio ? Icon.left : Icon.studio}{studio ? 'Back to instrument' : 'Clip studio'}</button>
+            {!studio && <button className="hvl-btn is-primary" onClick={exportWav} disabled={!!busy || !loaded}
+              title="Render the active project mode as a stereo WAV">{Icon.download} {busy || 'Export WAV'}</button>}
           </div>
         </header>
 
@@ -655,45 +671,55 @@ export default function VoiceLab({bridge, theme}: Props) {
           update(p=>({...p,ensemble}));
         }}/> : <>
         <main className="hvl-main">
-          <section className="hvl-card hvl-stage" aria-label="Portrait">
+          <section className="hvl-card hvl-stage" aria-label={showModel ? "3D airway" : "Portrait"}>
             <div className="hvl-stage-head">
-              <span className="hvl-kicker">Articulation</span>
-              <span className="hvl-row" style={{gap: 10}}>
+              <h2>{Icon.scope} {showModel ? '3D airway' : 'Vocal tract'}</h2>
+              {showModel ? <span className="hvl-note">44 oral · 30 nasal sections</span> : <span className="hvl-view-options">
                 <label className="hvl-check"><input type="checkbox" checked={cutaway} onChange={e => { setCutaway(e.target.checked); bridge.storage.set('cutaway', e.target.checked); }} /> Cutaway</label>
                 <label className="hvl-check" title="Floating sung words and head motion while singing"><input type="checkbox" checked={stageOn} onChange={e => { setStageOn(e.target.checked); bridge.storage.set('stage', e.target.checked); }} /> Stage</label>
                 <label className="hvl-check"><input type="checkbox" checked={labels} onChange={e => { setLabels(e.target.checked); bridge.storage.set('labels', e.target.checked); }} /> Labels</label>
-              </span>
+              </span>}
             </div>
             <div className="hvl-portrait-wrap">
-              <Portrait pose={pose} airway={airway} cutaway={cutaway} labels={labels && !singing} speaking={scorePlaying} onDrag={onPortraitDrag} onDragStart={onPortraitGrab} onDragEnd={onPortraitRelease} stage={stage} />
-              <div className={`hvl-now is-${nowSound.kind}`} aria-live="polite">
-                <div className="hvl-now-symbol" title="Sound the model is making now">{nowSound.symbol}</div>
-                <div className="hvl-now-label">{running ? nowSound.label : `shape · ${nowSound.label}`}</div>
-                <dl aria-label="Current values">
-                  <dt>Pitch</dt><dd>{Math.round(f0)} Hz · {noteName(hzToMidi(Math.max(30, f0)))}</dd>
-                  <dt>F1 · F2</dt><dd>{formants[0] ? Math.round(formants[0].frequency) : '–'} · {formants[1] ? Math.round(formants[1].frequency) : '–'} Hz</dd>
-                  <dt>Lips</dt><dd>{areas[areas.length - 1] < 0.004 ? 'sealed' : `${areas[areas.length - 1].toFixed(2)} cm²`}</dd>
-                  <dt>Narrowest</dt><dd>{areas[minIndex] < 0.004 ? 'sealed' : `${areas[minIndex].toFixed(2)} cm²`}</dd>
-                  <dt>Nasal port</dt><dd>{nasal < 0.01 ? 'shut' : `${nasal.toFixed(2)} cm²`}</dd>
-                  <dt>Tract</dt><dd>{length.toFixed(1)} cm</dd>
-                </dl>
-              </div>
+              {showModel ? <TractView state={airway} port={nasal} length={length} /> : <>
+                <Portrait pose={pose} airway={airway} cutaway={cutaway} labels={labels && !singing} speaking={scorePlaying} onDrag={onPortraitDrag} onDragStart={onPortraitGrab} onDragEnd={onPortraitRelease} stage={stage} />
+                <div className={`hvl-now is-${nowSound.kind}`} title={nowSound.label}>
+                  <div className="hvl-now-symbol">{nowSound.symbol}</div>
+                  <div className="hvl-now-label">{currentExample ? <>as in <b>“{currentExample}”</b></> : nowSound.label}</div>
+                  <div className="hvl-pitch">{note} <small>{Math.round(f0)} Hz</small></div>
+                  <ResponseTrace model={model} />
+                </div>
+              </>}
+              <button className="hvl-btn hvl-demo" disabled={!lexicon} onClick={performanceState.playback ? stop : playDemo}
+                title={performanceState.playback ? 'Stop performance' : 'Hear a duet with the selected voice'}>
+                {performanceState.playback ? Icon.stop : Icon.play}{performanceState.playback ? 'Stop' : 'Play demo'}
+              </button>
+              <button className="hvl-btn hvl-model-switch" aria-pressed={showModel} onClick={() => setShowModel(open => !open)}>
+                {showModel ? Icon.left : Icon.cube}{showModel ? 'Portrait' : '3D airway'}
+              </button>
+              {karaoke && !showModel && (
+                <div className="hvl-karaoke" aria-live="off">
+                  {karaoke.words.map((w, i) => <span key={i} className={`is-${w.state}`}>{w.text}</span>)}
+                </div>
+              )}
             </div>
-            {karaoke && (
-              <div className="hvl-karaoke" aria-live="off">
-                {karaoke.words.map((w, i) => <span key={i} className={`is-${w.state}`}>{w.text}</span>)}
-              </div>
-            )}
-            <div className="hvl-stage-foot">
-              <span>Drag the mouth to sound. Amber: pressure / hiss. Green: voicing.</span>
-              <span style={{marginLeft: 'auto'}}>Stylised view of the modeled articulators — not medical anatomy.</span>
-            </div>
+            <dl className="hvl-readouts" aria-label="Current values">
+              <div><dt>F1 · F2</dt><dd>{formants[0] ? Math.round(formants[0].frequency) : '–'} · {formants[1] ? Math.round(formants[1].frequency) : '–'} <small>Hz</small></dd></div>
+              <div><dt>Lips</dt><dd>{areas[areas.length - 1] < 0.004 ? 'sealed' : <>{areas[areas.length - 1].toFixed(2)} <small>cm²</small></>}</dd></div>
+              <div><dt>Narrowest</dt><dd>{areas[minIndex] < 0.004 ? 'sealed' : <>{areas[minIndex].toFixed(2)} <small>cm²</small></>}</dd></div>
+              <div><dt>Nasal port</dt><dd>{nasal < 0.01 ? 'shut' : <>{nasal.toFixed(2)} <small>cm²</small></>}</dd></div>
+              <div><dt>Tract</dt><dd>{length.toFixed(1)} <small>cm</small></dd></div>
+            </dl>
           </section>
 
           <PlaySpeakSingTabs
             project={editorProject}
+            presets={<PresetBar voice={project.voice} saved={userPresets} apply={applyPreset} save={savePreset}
+              editing={controls} canEdit={!bestiary && project.mode === 'play'} onEdit={() => setControls(open => !open)} />}
+            controls={controls}
+            onVowel={shape => { onShape(shape); performanceController.previewShape(); }}
             mode={bestiary ? 'bestiary' : project.mode}
-            onMode={m => { if (m === 'bestiary') setBestiary(true); else { setBestiary(false); update(p => ({...p, mode: m})); } }}
+            onMode={m => { setControls(false); if (m === 'bestiary') setBestiary(true); else { setBestiary(false); update(p => ({...p, mode: m})); } }}
             onCall={s => void callCreature(s)}
             live={params}
             agentKeys={agentKeys}
@@ -730,7 +756,7 @@ export default function VoiceLab({bridge, theme}: Props) {
           />
         </main>
 
-        <Keyboard base={base} onBaseChange={b => { setBase(b); bridge.storage.set('keyboardBase', b); }} onNoteOn={onNoteOn} onNoteOff={onNoteOff} activeNotes={performanceState.notes} enabled={!typing}
+        <Keyboard base={base} onBaseChange={b => { setBase(b); bridge.storage.set('keyboardBase', b); }} onNoteOn={onNoteOn} onNoteOff={onNoteOff} activeNotes={performanceState.notes.length ? performanceState.notes : underKey} enabled={!typing}
           midi={midi}
           jam={bridge.jam ? {state: jam.state, text: jam.text, onToggle: toggleJam, onAgain: jamRef.current.last ? () => singAnswer(jamRef.current.last!) : undefined} : undefined} />
         {candidate && <div className="hvl-row" style={{flexWrap: 'wrap'}}>
@@ -741,8 +767,10 @@ export default function VoiceLab({bridge, theme}: Props) {
             {project.takes?.some(t => t.id === candidate.id) ? 'Take kept' : 'Keep this take'}
           </button>
         </div>}
+        <LoopDeckPanel audio={audio} ensureAudio={ensureAudio} stopPerformance={stop} project={project} lexicon={lexicon}
+          instrument={bestiary ? 'Bestiary' : project.mode[0].toUpperCase() + project.mode.slice(1)} />
         <details className="hvl-disclosure hvl-analysis" onToggle={e => setScopesOpen(e.currentTarget.open)}>
-          <summary>Analysis scopes</summary>
+          <summary>{Icon.scope} Analysis scopes {Icon.down}</summary>
           {scopesOpen && <section className="hvl-scopes" aria-label="Analysis">
           <Airway areas={areas} length={length} nasal={nasal} minIndex={minIndex} activity={airway} />
           <Spectrum audio={audio} running={running} model={model} f0={running ? f0 : 0} />
@@ -752,8 +780,8 @@ export default function VoiceLab({bridge, theme}: Props) {
         </details>
         </>}
         <footer className="hvl-note" style={{display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap'}}>
-          <span>Physical articulatory synthesis in WebAssembly — no samples, no network. {bridge.scopeLabel}</span>
-          <span>Unofficial character voice inspired by Nous Girl.</span>
+          <span>Local vocal synthesis · {bridge.scopeLabel}</span>
+          <span>Original voice inspired by Nous Girl · Stylized vocal model</span>
         </footer>
       </div>
       {toast && (

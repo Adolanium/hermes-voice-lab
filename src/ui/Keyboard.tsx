@@ -1,5 +1,6 @@
 /** On-screen and computer keyboard. Releases every held note on blur. */
 import React, {useEffect, useRef, useState} from 'react';
+import {Icon} from './controls';
 import {noteName} from '../core/params';
 import type {MidiStatus} from './midi';
 
@@ -28,7 +29,20 @@ const JAM_HINT = {
   answering: 'Hermes answers',
 } as const;
 
-export function Keyboard({base, octaves = 2, onNoteOn, onNoteOff, enabled, onBaseChange, midi, activeNotes, jam}: Props) {
+export function Keyboard({base, octaves: count, onNoteOn, onNoteOff, enabled, onBaseChange, midi, activeNotes, jam}: Props) {
+  const card = useRef<HTMLElement>(null);
+  const [span, setSpan] = useState(2);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      setSpan(width < 500 ? 1 : width < 980 ? 2 : 3);
+    });
+    observer.observe(card.current!);
+    return () => observer.disconnect();
+  }, []);
+  const octaves = count ?? span;
+  const [focusOffset, setFocusOffset] = useState(0);
+  const focusNote = base + Math.min(focusOffset, octaves * 12);
   const [down, setDown] = useState<Set<number>>(new Set());
   const held = useRef(new Map<string, number>());
   const pointers = useRef(new Map<number, number>());
@@ -59,6 +73,16 @@ export function Keyboard({base, octaves = 2, onNoteOn, onNoteOff, enabled, onBas
       const k = e.key.toLowerCase();
       if (k === 'z') return onBaseChange(Math.max(36, base - 12));
       if (k === 'x') return onBaseChange(Math.min(84, base + 12));
+      const target = e.target as HTMLElement;
+      if (target.dataset?.midi && card.current?.contains(target) && (k === ' ' || k === 'enter')) {
+        e.preventDefault();
+        if (!held.current.has(k)) {
+          const midi = Number(target.dataset.midi);
+          held.current.set(k, midi);
+          press(midi, `computer:${k}`);
+        }
+        return;
+      }
       const i = KEYMAP.indexOf(k);
       if (i < 0 || held.current.has(k)) return;
       e.preventDefault();
@@ -121,14 +145,25 @@ export function Keyboard({base, octaves = 2, onNoteOn, onNoteOff, enabled, onBas
     pointers.current.delete(e.pointerId);
     release(m, `pointer:${e.pointerId}`);
   };
-  const active = activeNotes ? new Set(activeNotes) : down;
+  const active = activeNotes ? new Set(activeNotes.map(Math.round)) : down;
   const hint = (m: number) => KEYMAP[m - base] ?? '';
+  const focusKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const midi = Number((e.target as HTMLElement).dataset.midi);
+    const last = base + 12 * octaves;
+    const next = e.key === 'ArrowLeft' ? midi - 1 : e.key === 'ArrowRight' ? midi + 1 :
+      e.key === 'Home' ? base : e.key === 'End' ? last : null;
+    if (next === null) return;
+    e.preventDefault();
+    const note = Math.max(base, Math.min(last, next));
+    setFocusOffset(note - base);
+    e.currentTarget.querySelector<HTMLElement>(`[data-midi="${note}"]`)?.focus();
+  };
 
   return (
-    <section className="hvl-card hvl-keys-card">
+    <section ref={card} className="hvl-card hvl-keys-card" aria-label="Keyboard">
       <div className="hvl-section-title">
         <span className="hvl-row" style={{gap: 10, minWidth: 0}}>
-          <span className="hvl-kicker">Keyboard</span>
+          <span className="hvl-keys-title">{Icon.keys} Keyboard</span>
           {jam && jam.state !== 'off' && (
             <span className={`hvl-jam is-${jam.state}`} aria-live="polite">
               <span className="hvl-jam-dot" />
@@ -144,27 +179,27 @@ export function Keyboard({base, octaves = 2, onNoteOn, onNoteOff, enabled, onBas
               Jam with Hermes
             </button>
           )}
-          <span className="hvl-note">Keys A–; play · Z/X octave</span>
+          <span className="hvl-keymap"><kbd>A</kbd> – <kbd>;</kbd> Play <kbd>Z</kbd><kbd>X</kbd> Octave</span>
           {midi && (
             <button className={`hvl-btn is-ghost ${midi.status === 'on' ? 'is-on' : ''}`} onClick={midi.enable} disabled={midi.status === 'on'}
               title={midi.status === 'on' ? (midi.inputs.length ? `MIDI: ${midi.inputs.join(', ')}` : 'MIDI on: no device connected') : midi.status === 'unavailable' ? 'Web MIDI is not available here' : midi.status === 'denied' ? 'MIDI access was refused' : 'Play from a MIDI keyboard'}>
               MIDI{midi.status === 'on' ? ` · ${midi.inputs.length}` : midi.status === 'unavailable' || midi.status === 'denied' ? ' ✕' : ''}
             </button>
           )}
-          <button className="hvl-btn is-ghost" onClick={() => onBaseChange(Math.max(36, base - 12))} aria-label="Octave down">−</button>
+          <button className="hvl-btn hvl-octave" disabled={base <= 36} onClick={() => onBaseChange(Math.max(36, base - 12))} aria-label="Octave down">−</button>
           <span className="hvl-note" style={{minWidth: 54, textAlign: 'center'}}>{noteName(base)}–{noteName(base + 12 * octaves)}</span>
-          <button className="hvl-btn is-ghost" onClick={() => onBaseChange(Math.min(84, base + 12))} aria-label="Octave up">+</button>
+          <button className="hvl-btn hvl-octave" disabled={base >= 84} onClick={() => onBaseChange(Math.min(84, base + 12))} aria-label="Octave up">+</button>
         </span>
       </div>
-      <div className="hvl-keys" style={{'--whites': whites.length} as React.CSSProperties} onPointerUp={up} onPointerMove={move} onLostPointerCapture={up} onPointerCancel={up}>
+      <div className="hvl-keys" onKeyDown={focusKey} style={{'--whites': whites.length} as React.CSSProperties} onPointerUp={up} onPointerMove={move} onLostPointerCapture={up} onPointerCancel={up}>
         {whites.map(m => (
-          <div key={m} className={`hvl-key ${active.has(m) ? 'is-down' : ''}`} onPointerDown={pd(m)} data-midi={m} role="button" aria-label={noteName(m)}>
+          <div key={m} className={`hvl-key ${active.has(m) ? 'is-down' : ''}`} onPointerDown={pd(m)} data-midi={m} tabIndex={m === focusNote ? 0 : -1} role="button" aria-label={noteName(m)} aria-pressed={active.has(m)}>
             <span className="hint">{hint(m).toUpperCase()}</span>
-            {m % 12 === 0 ? noteName(m) : ''}
+            {m % 12 === 0 && <span className="hvl-octave-mark">{noteName(m)}</span>}
           </div>
         ))}
         {notes.filter(m => BLACK.has(m % 12)).map(m => (
-          <div key={m} className={`hvl-key is-black ${active.has(m) ? 'is-down' : ''}`} onPointerDown={pd(m)} data-midi={m} role="button" aria-label={noteName(m)}
+          <div key={m} className={`hvl-key is-black ${active.has(m) ? 'is-down' : ''}`} onPointerDown={pd(m)} data-midi={m} tabIndex={m === focusNote ? 0 : -1} role="button" aria-label={noteName(m)} aria-pressed={active.has(m)}
             style={{left: `calc(${(whiteIndex(m) / whites.length) * 100}% - (100% / ${whites.length} * .31))`}}>
             <span className="hint">{hint(m).toUpperCase()}</span>
           </div>

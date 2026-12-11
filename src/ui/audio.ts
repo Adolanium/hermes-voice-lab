@@ -6,6 +6,7 @@
 import {Engine, renderInto, renderScore, type Score} from '../core/engine';
 import {PARAM_NAMES, type ParamName, type Patch} from '../core/params';
 import {encodeWav, measure} from '../core/wav';
+import {LoopDeck} from './loop-deck';
 import {engineBytes, engineModule, workletSource} from './assets';
 
 export interface Telemetry {
@@ -30,6 +31,8 @@ export class VoiceAudio {
   telemetry: Telemetry | null = null;
   glottal: Float32Array | null = null;
   analyser: AnalyserNode | null = null;
+  readonly deck = new LoopDeck();
+  private tap: AudioWorkletNode | null = null;
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   /** A second engine for a duet's second singer, made on first use. */
@@ -46,7 +49,7 @@ export class VoiceAudio {
     try {
       this.channel = new BroadcastChannel(CHANNEL);
       this.channel.onmessage = ({data}) => {
-        if (data?.type === 'claim' && data.id !== this.id) this.silence();
+        if (data?.type === 'claim' && data.id !== this.id) { this.silence(); this.deck.stop(); }
       };
     } catch {
       this.channel = null;
@@ -82,9 +85,13 @@ export class VoiceAudio {
   private async boot(patch: Patch) {
     this.status = 'starting';
     this.emit();
-    const url = URL.createObjectURL(new Blob([workletSource], {type: 'text/javascript'}));
+    // Chromium's file origins cannot import blob:null worklet modules.
+    const url = location.protocol === 'file:'
+      ? 'data:text/javascript;charset=utf-8,' + encodeURIComponent(workletSource)
+      : URL.createObjectURL(new Blob([workletSource], {type: 'text/javascript'}));
     try {
-      const ctx = new AudioContext({latencyHint: 'interactive'});
+      if (this.ctx) await this.close();
+      const ctx = new AudioContext({latencyHint: 'interactive', sampleRate: this.deck.sampleRate});
       this.ctx = ctx;
       await ctx.audioWorklet.addModule(url);
       const wasm = engineBytes().slice().buffer;
@@ -105,6 +112,7 @@ export class VoiceAudio {
         }
       };
       node.onprocessorerror = () => {
+        this.deck.stop();
         this.status = 'error';
         this.error = 'The audio processor stopped unexpectedly.';
         this.emit();
@@ -114,7 +122,11 @@ export class VoiceAudio {
       analyser.smoothingTimeConstant = 0.45;
       const master = ctx.createGain();
       master.gain.value = 1;
-      node.connect(analyser);
+      // Both singers feed the recorder. Loop returns enter downstream of it.
+      this.tap = new AudioWorkletNode(ctx, 'hermes-voice-capture', {outputChannelCount: [2]});
+      this.tap.onprocessorerror = node.onprocessorerror;
+      node.connect(this.tap).connect(analyser);
+      this.deck.attach(ctx, this.tap, analyser);
       analyser.connect(master);
       master.connect(ctx.destination);
       this.node = node;
@@ -135,7 +147,7 @@ export class VoiceAudio {
       this.emit();
       throw error;
     } finally {
-      URL.revokeObjectURL(url);
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
     }
   }
 
@@ -165,7 +177,7 @@ export class VoiceAudio {
   }
   /** A duet: both singers start together, each from its own engine. */
   playDuet(score: Score, second: {score: Score; voice: Patch}, loop = false) {
-    if (!this.ctx || !this.node || !this.analyser) return this.play(score, loop);
+    if (!this.ctx || !this.node || !this.tap) return this.play(score, loop);
     this.claim();
     if (!this.partner) {
       this.partner = new AudioWorkletNode(this.ctx, 'hermes-voice-lab', {
@@ -174,7 +186,8 @@ export class VoiceAudio {
         outputChannelCount: [2],
         processorOptions: {wasm: engineBytes().slice().buffer, seed: ((Math.random() * 2 ** 31) | 0) + 1, patch: second.voice, telemetryHz: 0},
       });
-      this.partner.connect(this.analyser);
+      this.partner.onprocessorerror = this.node.onprocessorerror;
+      this.partner.connect(this.tap);
     }
     const a = score.events.slice();
     const b = second.score.events.slice();
@@ -198,6 +211,9 @@ export class VoiceAudio {
   }
 
   private async close() {
+    this.deck.detach();
+    this.tap?.disconnect();
+    this.tap = null;
     try {
       this.post({type: 'dispose'});
       this.partner?.port.postMessage({type: 'dispose'});
