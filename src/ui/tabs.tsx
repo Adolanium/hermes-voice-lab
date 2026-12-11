@@ -95,7 +95,7 @@ export function PlaySpeakSingTabs(p: Props) {
           playing={p.scorePlaying} step={p.scorePlaying ? p.beatStep : -1} ready={p.ready} />
       )}
       {p.mode === 'sing' && (
-        <SingPanel key={(p.project.activeTake ?? 'song') + p.partName} project={p.project} partName={p.partName} onPart={p.onPart} onTake={p.onTake} onRemoveTake={p.onRemoveTake} plan={p.songPlan} onChange={p.onSong} onSing={() => p.onPlay('sing')} onStop={p.onStop}
+        <SingPanel key={(p.project.activeTake ?? 'song') + p.partName} project={p.project} partName={p.partName} onPart={p.onPart} onTake={p.onTake} onRemoveTake={p.onRemoveTake} plan={p.songPlan} onVoice={p.onVoice} onChange={p.onSong} onSing={() => p.onPlay('sing')} onStop={p.onStop}
           playing={p.scorePlaying} position={p.songPosition} ready={p.ready} onPreviewNote={p.onPreviewNote}
           liveSing={p.liveSing} onLiveSing={p.onLiveSing} nextSyllable={p.nextSyllable} onLiveRestart={p.onLiveRestart} />
       )}

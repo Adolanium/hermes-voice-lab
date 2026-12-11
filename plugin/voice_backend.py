@@ -324,11 +324,11 @@ def load_project(session_id: str, project_id: str = "main") -> dict | None:
             return None
 
 
-DUET_PARTS = ("off", "octaveBelow", "fifthBelow", "thirdAbove", "custom")
+DUET_PARTS = ("off", "double", "octaveBelow", "fifthBelow", "thirdAbove", "custom")
 
 
 def validate_duet(duet: Any) -> dict:
-    """A second singer: part (off, octaveBelow, fifthBelow, thirdAbove, custom), a voice preset id, and for a
+    """A second singer: part (off, double, octaveBelow, fifthBelow, thirdAbove, custom), a voice preset id, and for a
     written part its notes (and optional lyrics)."""
     base = {"part": "off", "voice": "baritone", "notes": [], "lyrics": ""}
     if duet is None:

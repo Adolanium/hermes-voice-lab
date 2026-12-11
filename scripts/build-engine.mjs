@@ -7,6 +7,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const r = spawnSync('cargo', ['build', '--manifest-path', 'engine/Cargo.toml', '--release', '--lib', '--target', 'wasm32-unknown-unknown'], {cwd: root, stdio: 'inherit'});
 if (r.error) throw r.error;
 if (r.status) process.exit(r.status);
-mkdirSync(`${root}runtime`, {recursive: true});
+mkdirSync(`${root}plugin/runtime`, {recursive: true});
 copyFileSync(`${root}engine/target/wasm32-unknown-unknown/release/voice_lab_engine.wasm`, `${root}plugin/runtime/voice_lab_engine.wasm`);
 console.log('plugin/runtime/voice_lab_engine.wasm');

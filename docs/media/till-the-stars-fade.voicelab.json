@@ -1,0 +1,461 @@
+{
+  "version": 2,
+  "name": "Till the Stars Fade",
+  "mode": "sing",
+  "voice": {
+    "pitch": 330,
+    "loudness": 0.77,
+    "tenseness": 0.39,
+    "breath": 0.22,
+    "vibratoDepth": 0.31,
+    "vibratoRate": 5.45,
+    "tractLength": 14.2,
+    "throat": 0.5,
+    "gain": 0.7,
+    "humanize": 0.58,
+    "space": 0.42,
+    "register": 0,
+    "fry": 0,
+    "growl": 0,
+    "twang": 0,
+    "pharynx": 1,
+    "mic": 0.29,
+    "eqLow": 1.4,
+    "eqMid": 3,
+    "eqHigh": 0,
+    "comp": 0.19,
+    "drive": 0
+  },
+  "shape": {
+    "tipClose": 0,
+    "dorsumClose": 0,
+    "velum": 0,
+    "lateral": 0,
+    "voicing": 1,
+    "rhotic": 0,
+    "tongueX": 0.049,
+    "tongueY": 0,
+    "jaw": 0.967,
+    "lipOpen": 0.96,
+    "lipRound": 0,
+    "throat": 0
+  },
+  "speech": {
+    "text": "Hello there! I shape every sound with my tongue, my lips and a little breath. Shall we sing?",
+    "phonemes": false,
+    "rate": 1,
+    "expression": 0.6
+  },
+  "song": {
+    "bpm": 82,
+    "lyrics": "Stay with me - till the stars fade, hold my hand - in the soft moon light",
+    "loop": false,
+    "style": "natural",
+    "notes": [
+      {
+        "start": 0,
+        "midi": 64,
+        "length": 1.0
+      },
+      {
+        "start": 1.0,
+        "midi": 67,
+        "length": 0.5
+      },
+      {
+        "start": 1.5,
+        "midi": 69,
+        "length": 1.5
+      },
+      {
+        "start": 3.0,
+        "midi": 72,
+        "length": 0.75
+      },
+      {
+        "start": 3.75,
+        "midi": 71,
+        "length": 0.5
+      },
+      {
+        "start": 4.25,
+        "midi": 69,
+        "length": 0.25
+      },
+      {
+        "start": 4.5,
+        "midi": 67,
+        "length": 1.0
+      },
+      {
+        "start": 5.5,
+        "midi": 64,
+        "length": 1.75
+      },
+      {
+        "start": 8.0,
+        "midi": 62,
+        "length": 0.5
+      },
+      {
+        "start": 8.5,
+        "midi": 64,
+        "length": 0.5
+      },
+      {
+        "start": 9.0,
+        "midi": 69,
+        "length": 1.5
+      },
+      {
+        "start": 10.5,
+        "midi": 67,
+        "length": 1.0
+      },
+      {
+        "start": 11.5,
+        "midi": 64,
+        "length": 0.25
+      },
+      {
+        "start": 11.75,
+        "midi": 62,
+        "length": 0.25
+      },
+      {
+        "start": 12.0,
+        "midi": 65,
+        "length": 0.75
+      },
+      {
+        "start": 12.75,
+        "midi": 64,
+        "length": 0.75
+      },
+      {
+        "start": 13.5,
+        "midi": 60,
+        "length": 2.5
+      }
+    ],
+    "duet": {
+      "part": "double",
+      "voice": "baritone",
+      "notes": [],
+      "lyrics": ""
+    }
+  },
+  "beat": {
+    "bpm": 92,
+    "steps": [
+      "kick",
+      "",
+      "hat",
+      "",
+      "snare",
+      "",
+      "hat",
+      "",
+      "kick",
+      "kick",
+      "hat",
+      "",
+      "snare",
+      "",
+      "hat",
+      ""
+    ],
+    "loop": true
+  },
+  "sustain": 2,
+  "ensemble": {
+    "title": "Till the Stars Fade",
+    "bpm": 82,
+    "singers": [
+      {
+        "name": "Melody",
+        "voice": "lyric",
+        "level": 1,
+        "pan": 0,
+        "muted": false,
+        "notes": [
+          {
+            "start": 0,
+            "midi": 64,
+            "length": 1.0
+          },
+          {
+            "start": 1.0,
+            "midi": 67,
+            "length": 0.5
+          },
+          {
+            "start": 1.5,
+            "midi": 69,
+            "length": 1.5
+          },
+          {
+            "start": 3.0,
+            "midi": 72,
+            "length": 0.75
+          },
+          {
+            "start": 3.75,
+            "midi": 71,
+            "length": 0.5
+          },
+          {
+            "start": 4.25,
+            "midi": 69,
+            "length": 0.25
+          },
+          {
+            "start": 4.5,
+            "midi": 67,
+            "length": 1.0
+          },
+          {
+            "start": 5.5,
+            "midi": 64,
+            "length": 1.75
+          },
+          {
+            "start": 8.0,
+            "midi": 62,
+            "length": 0.5
+          },
+          {
+            "start": 8.5,
+            "midi": 64,
+            "length": 0.5
+          },
+          {
+            "start": 9.0,
+            "midi": 69,
+            "length": 1.5
+          },
+          {
+            "start": 10.5,
+            "midi": 67,
+            "length": 1.0
+          },
+          {
+            "start": 11.5,
+            "midi": 64,
+            "length": 0.25
+          },
+          {
+            "start": 11.75,
+            "midi": 62,
+            "length": 0.25
+          },
+          {
+            "start": 12.0,
+            "midi": 65,
+            "length": 0.75
+          },
+          {
+            "start": 12.75,
+            "midi": 64,
+            "length": 0.75
+          },
+          {
+            "start": 13.5,
+            "midi": 60,
+            "length": 2.5
+          }
+        ],
+        "lyrics": "Stay with me - till the stars fade, hold my hand - in the soft moon light",
+        "avatarColor": "original",
+        "expression": "earnest",
+        "movement": "nod"
+      },
+      {
+        "name": "Harmony",
+        "voice": "velvet",
+        "level": 0.62,
+        "pan": 0.46,
+        "muted": false,
+        "notes": [
+          {
+            "start": 1.5,
+            "midi": 64,
+            "length": 1.5
+          },
+          {
+            "start": 3.0,
+            "midi": 67,
+            "length": 0.75
+          },
+          {
+            "start": 3.75,
+            "midi": 67,
+            "length": 0.5
+          },
+          {
+            "start": 4.25,
+            "midi": 65,
+            "length": 0.25
+          },
+          {
+            "start": 4.5,
+            "midi": 64,
+            "length": 0.5
+          },
+          {
+            "start": 5.0,
+            "midi": 62,
+            "length": 0.5
+          },
+          {
+            "start": 5.5,
+            "midi": 60,
+            "length": 1.5
+          },
+          {
+            "start": 9.0,
+            "midi": 65,
+            "length": 1.5
+          },
+          {
+            "start": 10.5,
+            "midi": 64,
+            "length": 1.0
+          },
+          {
+            "start": 11.5,
+            "midi": 60,
+            "length": 0.25
+          },
+          {
+            "start": 11.75,
+            "midi": 59,
+            "length": 0.25
+          },
+          {
+            "start": 12.0,
+            "midi": 62,
+            "length": 0.75
+          },
+          {
+            "start": 12.75,
+            "midi": 60,
+            "length": 0.75
+          },
+          {
+            "start": 13.5,
+            "midi": 67,
+            "length": 1.25
+          },
+          {
+            "start": 14.75,
+            "midi": 64,
+            "length": 1.25
+          }
+        ],
+        "lyrics": "ooh - till the stars - fade hand - in the soft moon light -",
+        "avatarColor": "rose",
+        "expression": "dreamy",
+        "movement": "sway"
+      },
+      {
+        "name": "Bass",
+        "voice": "baritone",
+        "level": 0.68,
+        "pan": -0.32,
+        "muted": false,
+        "notes": [
+          {
+            "start": 0,
+            "midi": 48,
+            "length": 0.75
+          },
+          {
+            "start": 1.0,
+            "midi": 43,
+            "length": 0.5
+          },
+          {
+            "start": 1.5,
+            "midi": 45,
+            "length": 1.25
+          },
+          {
+            "start": 3.0,
+            "midi": 52,
+            "length": 0.75
+          },
+          {
+            "start": 3.75,
+            "midi": 50,
+            "length": 0.25
+          },
+          {
+            "start": 4.0,
+            "midi": 43,
+            "length": 0.75
+          },
+          {
+            "start": 5.0,
+            "midi": 47,
+            "length": 0.5
+          },
+          {
+            "start": 5.5,
+            "midi": 48,
+            "length": 1.75
+          },
+          {
+            "start": 7.25,
+            "midi": 43,
+            "length": 0.5
+          },
+          {
+            "start": 8.0,
+            "midi": 50,
+            "length": 0.75
+          },
+          {
+            "start": 9.0,
+            "midi": 45,
+            "length": 0.5
+          },
+          {
+            "start": 9.5,
+            "midi": 41,
+            "length": 1.25
+          },
+          {
+            "start": 11.0,
+            "midi": 48,
+            "length": 0.5
+          },
+          {
+            "start": 11.5,
+            "midi": 52,
+            "length": 0.5
+          },
+          {
+            "start": 12.0,
+            "midi": 43,
+            "length": 0.75
+          },
+          {
+            "start": 13.0,
+            "midi": 55,
+            "length": 0.5
+          },
+          {
+            "start": 13.5,
+            "midi": 48,
+            "length": 2.5
+          }
+        ],
+        "lyrics": "dum doo doom doo - dum ba doom - dum doo doom ba - doom doo doom",
+        "avatarColor": "jade",
+        "expression": "wry",
+        "movement": "bounce"
+      }
+    ]
+  }
+}

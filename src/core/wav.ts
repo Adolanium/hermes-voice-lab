@@ -30,12 +30,16 @@ export function encodeWav(channels: Float32Array[], sampleRate: number): Uint8Ar
   return bytes;
 }
 
-export function measure(x: Float32Array) {
+export function measure(...channels: Float32Array[]) {
   let peak = 0;
   let sum = 0;
-  for (const v of x) {
-    peak = Math.max(peak, Math.abs(v));
-    sum += v * v;
+  let count = 0;
+  for (const samples of channels) {
+    for (const v of samples) {
+      peak = Math.max(peak, Math.abs(v));
+      sum += v * v;
+    }
+    count += samples.length;
   }
-  return {peak, rms: Math.sqrt(sum / Math.max(1, x.length))};
+  return {peak, rms: Math.sqrt(sum / Math.max(1, count))};
 }

@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {Engine, renderScore} from '../src/core/engine';
 import {planSong, planSpeech, planSustain} from '../src/core/planner';
 import {decodeLexicon} from '../src/core/text';
-import {newProject, projectScore, SILLY_SONG} from '../src/core/project';
+import {newProject, projectScore, SILLY_SONG, STARS_SONG} from '../src/core/project';
 import {SIGNATURE, VOICE_PRESETS, VOWEL_PRESETS} from '../src/core/presets';
 
 const root = process.cwd();
@@ -30,6 +30,7 @@ const cases: Record<string, () => ArrayBufferView | string> = {
   'plan: song': () => JSON.stringify(planSong(SILLY_SONG.notes.slice(0, 12), SILLY_SONG.lyrics, lexicon, {bpm: SILLY_SONG.bpm, style: 'cartoon'}).segments.map(s => [s.symbol, +s.start.toFixed(4), +s.end.toFixed(4)])),
   'audio: speech': () => render(planSpeech('Please call me when you get home.', lexicon).score),
   'audio: song': () => render(planSong(SILLY_SONG.notes.slice(0, 12), SILLY_SONG.lyrics, lexicon, {bpm: SILLY_SONG.bpm, style: 'cartoon'}).score),
+  'audio: natural singing': () => render(planSong(STARS_SONG.notes.slice(0, 8), STARS_SONG.lyrics, lexicon, {bpm: STARS_SONG.bpm, voice: SIGNATURE}).score),
   'audio: beat': () => {
     const p = newProject();
     return render(projectScore({...p, mode: 'beat'}, lexicon, 'beat').score, p.voice);

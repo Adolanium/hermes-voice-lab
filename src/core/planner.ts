@@ -7,6 +7,7 @@
  * The engine's critically damped articulator dynamics turn these step
  * targets into smooth movements, identically in live and offline playback.
  */
+import {singVowel, songPhrasing, speechPhrasing} from './phrasing';
 import {compileScore, type Score, type ScoreEvent} from './engine';
 import {lyricWords, sameWord, type WordDirection} from './direction';
 import {isRussian, russianPhones} from './russian';
@@ -28,6 +29,8 @@ export interface Segment extends Marks {
   held?: boolean;
   /** Keep airflow through a released sung /d/ before silence. */
   sungFinalD?: boolean;
+  /** Pitch of a sung nucleus for register and vowel shaping. */
+  sungMidi?: number;
 }
 
 /** Notes shorter than this (s) keep an unstressed syllable weak. */
@@ -42,7 +45,7 @@ const NASAL_VOWEL = 0.6;
 const BREATHY = 0.6;
 /** Where the tongue body and jaw are for a consonant made with the blade at the ridge, and how far each goes there from the vowel beside it. */
 const CORONAL_SHAPE = {tongueX: 0.85, tongueY: 0.6, jaw: 0.4};
-const CORONAL_BODY: Record<string, number> = {T: 0.7, D: 0.7, N: 0.7, S: 0.7, Z: 0.7};
+const CORONAL_BODY: Record<string, number> = {T: 0.7, D: 0.7, N: 0.7, S: 0.7, Z: 0.7, DH: 0.42};
 /** Time constant (ms) of the body's move away from a blade consonant into the vowel. */
 const CORONAL_SLIDE = 22;
 /**
@@ -79,9 +82,14 @@ export function articulate(segments: Segment[], voice: Patch, withPreamble = tru
   // release); later segments' movements of that articulator wait for the release.
   type Hold = {seg: number; name: ParamName; start: number; end: number; tau: number; value: number};
   const holds: Hold[] = [];
-  const vowelIdx = segments.map((s, i) => (isVowel(s.symbol) ? i : -1)).filter(i => i >= 0);
-  const nextVowel = (i: number) => segments[vowelIdx.find(v => v > i) ?? -1];
-  const prevVowel = (i: number) => segments[[...vowelIdx].reverse().find(v => v < i) ?? -1];
+  // Cache the neighbouring vowels once, even for a six-minute score.
+  const ahead: (Segment | undefined)[] = [];
+  const behind: (Segment | undefined)[] = [];
+  for (let i = 1; i < segments.length; i++) {
+    const j = segments.length - i - 1;
+    behind[i] = isVowel(segments[i - 1].symbol) ? segments[i - 1] : behind[i - 1];
+    ahead[j] = isVowel(segments[j + 1].symbol) ? segments[j + 1] : ahead[j + 1];
+  }
 
   // Gate: on through each phrase, off in pauses.
   let inPhrase = false;
@@ -116,6 +124,24 @@ export function articulate(segments: Segment[], voice: Patch, withPreamble = tru
         const toward = (name: 'tongueX' | 'tongueY') => (target[name] ?? 0.5) + k * (PALATAL[name]! - (target[name] ?? 0.5));
         target = {...target, tongueX: toward('tongueX'), tongueY: toward('tongueY')};
       }
+      // High closed vowels need some jaw space. Keep the front/back
+      // position and rounding that distinguish /i/ from /u/. A held
+      // nucleus opens gradually after the listener hears the onset.
+      if (s.sungMidi !== undefined) {
+        const height = Math.min(1, Math.max(0, (s.sungMidi - 62) / 16));
+        const jaw = target.jaw ?? 0.5;
+        const open = (1 - jaw) * height * 0.29 * Math.sqrt(voice.humanize ?? 0.45);
+        if (open > 0.001) {
+          if (dur > 0.43 || s.held) {
+            anchors.push({time: s.start + 0.054, target, seg: i});
+            anchors.push({time: s.start + Math.min(0.43, dur * 0.52), seg: i, tau: Math.min(84, dur * 85),
+              target: {jaw: jaw + open, tongueY: Math.max(0, (target.tongueY ?? 0.5) - open * 0.52)}});
+            if (ph.offglide && !s.held) anchors.push({time: s.end - 0.1, target: {...ph.offglide, rhotic: 0}, seg: i});
+            return;
+          }
+          target = {...target, jaw: jaw + open * 0.42};
+        }
+      }
       if (s.held) {
         anchors.push({time: s.start + Math.min(0.06, 0.38 * dur), target, seg: i});
       } else if (ph.offglide) {
@@ -133,7 +159,7 @@ export function articulate(segments: Segment[], voice: Patch, withPreamble = tru
     }
     if (s.symbol === 'HH') {
       // /h/ takes the following vowel's shape (voiceless onset).
-      const v = nextVowel(i);
+      const v = ahead[i];
       if (v) anchors.push({time: s.start + 0.2 * dur, target: vowelTarget({symbol: v.symbol, stress: v.stress}), seg: i});
       return;
     }
@@ -153,7 +179,7 @@ export function articulate(segments: Segment[], voice: Patch, withPreamble = tru
       // the second formant moves from about 1800 Hz, which is how a listener tells "doe" from
       // "bow" and "go". Without it the vowel's formants were in place 20 ms after the release.
       const k = CORONAL_BODY[s.symbol];
-      const near = segments[i + 1] && isVowel(segments[i + 1].symbol) ? segments[i + 1] : segments[i - 1] && isVowel(segments[i - 1].symbol) ? segments[i - 1] : nextVowel(i) ?? prevVowel(i);
+      const near = segments[i + 1] && isVowel(segments[i + 1].symbol) ? segments[i + 1] : segments[i - 1] && isVowel(segments[i - 1].symbol) ? segments[i - 1] : ahead[i] ?? behind[i];
       const v = near ? vowelTarget({symbol: near.symbol, stress: near.stress}) : SCHWA;
       const mix = (name: 'tongueX' | 'tongueY' | 'jaw') => (v[name] ?? 0.5) + k * (CORONAL_SHAPE[name] - (v[name] ?? 0.5));
       // Held to the release before a vowel, so the slide into the vowel is heard after it.
@@ -204,7 +230,7 @@ export function articulate(segments: Segment[], voice: Patch, withPreamble = tru
     const t = ph.target;
     const dur = s.end - s.start;
     const next = segments[i + 1];
-    const nv = nextVowel(i) ?? prevVowel(i);
+    const nv = ahead[i] ?? behind[i];
     const vowelLips = nv ? vowelTarget({symbol: nv.symbol, stress: nv.stress}) : SCHWA;
     const complete = ph.manner === 'stop' || ph.manner === 'nasal' || ph.manner === 'affricate' || ph.manner === 'click';
     const closeTau = s.symbol === 'DX' ? 4 : complete ? 9 : 14;
@@ -230,9 +256,9 @@ export function articulate(segments: Segment[], voice: Patch, withPreamble = tru
     const closures: ParamName[] = ['lipOpen', 'tipClose', 'dorsumClose'];
     for (const param of closures) {
       if (t[param] === undefined) continue;
-      // /ð/ after a pause or a stop/nasal is usually a brief dental stop
+      // /ð/ after a pause, a stop, a nasal or /l/ is usually a brief dental stop
       // released into the fricative ("the" → [d̪ə]).
-      const stopped = s.symbol === 'DH' && param === 'tipClose' && (phraseInitial || ['stop', 'nasal'].includes(PHONEMES[prevSeg.symbol]?.manner));
+      const stopped = s.symbol === 'DH' && param === 'tipClose' && (phraseInitial || prevSeg.symbol === 'L' || ['stop', 'nasal'].includes(PHONEMES[prevSeg.symbol]?.manner));
       at(onset, param, stopped ? 1 : t[param]!, closeTau, i);
       if (stopped) at(s.start + 0.45 * dur, param, t[param]!, 6, i);
       holds.push({seg: i, name: param, start: onset, end: s.end, tau: releaseTau, value: t[param]!});
@@ -375,14 +401,20 @@ function resolveGestures(
   holds: Array<{seg: number; name: ParamName; start: number; end: number; tau: number; value: number}>,
   ev: ScoreEvent[],
 ): ScoreEvent[] {
+  // Walk both timelines in order. A delayed opening can run into the next
+  // closure, so use the updated event time while scanning the remaining holds.
   holds.sort((a, b) => a.start - b.start);
+  tagged.sort((a, b) => a.t - b.t);
+  let first = 0;
   for (const e of tagged) {
     if (e.seg < 0) continue;
-    for (const h of holds) {
+    while (first < holds.length && holds[first].end <= e.t) first++;
+    for (let i = first; i < holds.length && holds[i].start <= e.t; i++) {
+      const h = holds[i];
       // Only movements that would open the constriction wait; a following
       // consonant may tighten it further (overlapping gestures).
       const opens = h.name === 'lipOpen' ? e.value > h.value : e.value < h.value;
-      if (h.name === e.name && h.seg < e.seg && opens && e.t >= h.start && e.t < h.end) {
+      if (h.name === e.name && h.seg < e.seg && opens && e.t < h.end) {
         e.t = h.end;
         e.tau = Math.min(e.tau, h.tau);
       }
@@ -487,69 +519,9 @@ export function planWords(words: Word[], opts: SpeechOptions = {}): Plan {
     t += 0.25;
   }
   const events = articulate(segments, voice, true);
-  events.push(...intonation(segments, voice.pitch, expression), ...dynamics(segments, voice.loudness));
+  events.push(...speechPhrasing(segments, voice, expression));
   events.sort((a, b) => a[0] - b[0]);
   return {score: compileScore(events, t + 0.1), segments, words, warnings: []};
-}
-
-/**
- * How far the intonation moves at a given expression, fitted to real speakers (TSP, adult
- * female): at ×1 our pitch range was 5.1 semitones narrower than theirs; ×2.6 matches it
- * (+0.4 st) and moves our speech closer to theirs (MCD −0.61 dB) and to Whisper (WER 38.9 → 33.2%).
- */
-const INTONATION_SCALE = 2.6;
-
-/** Statement declination with accents on stressed syllables; questions rise. */
-function intonation(segments: Segment[], base: number, expressionSetting: number): ScoreEvent[] {
-  const expression = expressionSetting * INTONATION_SCALE;
-  const ev: ScoreEvent[] = [];
-  const st = (semitones: number) => base * 2 ** (semitones / 12);
-  let phraseStart = 0;
-  const phrases: Array<[number, number]> = [];
-  segments.forEach((s, i) => {
-    if (s.symbol === 'SIL') {
-      if (i > phraseStart) phrases.push([phraseStart, i]);
-      phraseStart = i + 1;
-    }
-  });
-  for (const [a, b] of phrases) {
-    const seg = segments.slice(a, b);
-    const vowels = seg.filter(s => isVowel(s.symbol));
-    if (!vowels.length) continue;
-    const t0 = seg[0].start;
-    const t1 = seg[seg.length - 1].end;
-    const end = seg[seg.length - 1].boundary ?? 'period';
-    const accents = vowels.filter(v => v.stress === 1);
-    const firstAccent = accents[0];
-    ev.push([t0 - 0.05, 'pitch', st(1.0 * expression), 0]);
-    vowels.forEach((v, k) => {
-      const pos = (v.start - t0) / Math.max(0.2, t1 - t0);
-      const declination = 1.2 * expression - 3.5 * expression * pos;
-      const isLast = k === vowels.length - 1;
-      let semis = declination;
-      if (v.stress === 1) semis += (v === firstAccent ? 3.2 : 2.0) * expression;
-      if (v.stress === 0) semis -= 0.8 * expression;
-      if (isLast && end === 'question') semis = 4.5 * expression + 1;
-      else if (isLast && end === 'exclaim') semis += 1.5 * expression;
-      const peakTime = v.start + 0.3 * (v.end - v.start);
-      ev.push([peakTime - 0.06, 'pitch', st(semis), 45]);
-      if (isLast) {
-        const fin = end === 'question' ? semis + 3 * expression : end === 'comma' ? semis - 0.5 : -4.5 * expression - 1;
-        ev.push([v.start + 0.55 * (v.end - v.start), 'pitch', st(fin), 70]);
-      }
-    });
-  }
-  return ev;
-}
-
-function dynamics(segments: Segment[], loudness: number): ScoreEvent[] {
-  const ev: ScoreEvent[] = [];
-  for (const s of segments) {
-    if (!isVowel(s.symbol)) continue;
-    const delta = s.stress === 1 ? 0.06 : s.stress === 0 ? -0.07 : 0;
-    ev.push([s.start - 0.02, 'loudness', clampParam('loudness', loudness + delta), 30]);
-  }
-  return ev;
 }
 
 export function planSpeech(input: string, lexicon: Lexicon, opts: SpeechOptions & {phonemes?: boolean} = {}): Plan {
@@ -587,7 +559,7 @@ export interface SongOptions {
    * slides on held syllables, fall-offs at phrase ends, wide wobbly vibrato and
    * a deliberately oversized jaw and lips. 'yodel' flips the register: notes in the
    * upper half of the song's range are sung in falsetto, the rest in chest voice,
-   * and the pitch snaps across the break. 'natural' (default) is plain.
+   * and the pitch snaps across the break. 'natural' (default) phrases each vowel.
    */
   style?: SongStyle;
   directions?: WordDirection[];
@@ -771,6 +743,7 @@ export function planSong(notes: Note[], lyrics: string, lexicon: Lexicon, opts: 
   const hum: Phone[] = [{symbol: opts.hum ?? 'AA', stress: 1}];
   const cartoon = opts.style === 'cartoon';
   const yodel = opts.style === 'yodel';
+  const natural = !cartoon && !yodel;
   // The yodel break sits halfway through the song's range.
   const breakMidi = sorted.length ? (Math.min(...sorted.map(n => n.midi)) + Math.max(...sorted.map(n => n.midi))) / 2 : 0;
   let register = voice.register;
@@ -795,10 +768,11 @@ export function planSong(notes: Note[], lyrics: string, lexicon: Lexicon, opts: 
           s.start += shift;
           s.end += shift;
         });
-        cursor = Math.max(cursor, lastVowel.end);
-        if (cues.length) cues[cues.length - 1].end = lastVowel.end;
+        cursor = segments[segments.length - 1].end;
+        if (cues.length) cues[cues.length - 1].end = cursor;
       }
-      pitchEvents.push([start - 0.01, 'pitch', midiToHz(n.midi), cartoon ? 110 : 40]);
+      const slide = Math.min(0.046, n.length * beat * 0.12);
+      pitchEvents.push([start - (natural ? slide : 0.01), 'pitch', midiToHz(n.midi), cartoon ? 110 : natural ? slide * 600 : 40]);
       assignments.push({note: n.index, syllable: syl - 1, text: '–'});
       return;
     }
@@ -869,7 +843,7 @@ export function planSong(notes: Note[], lyrics: string, lexicon: Lexicon, opts: 
     // An unstressed syllable on a short note keeps its weak vowel ("the", the end of "little")
     // and is sung a little softer; on a long note a singer opens it to the full vowel.
     const weak = nucleus.stress === 0 && noteSeconds < WEAK_NOTE;
-    segments.push({symbol: nucleus.symbol, stress: weak ? 0 : Math.max(1, nucleus.stress), start: t, end: vowelEnd, word: k, label: unit?.text, ...marksOf(nucleus)});
+    segments.push({symbol: nucleus.symbol, stress: weak ? 0 : Math.max(1, nucleus.stress), start: t, end: vowelEnd, word: k, label: unit?.text, ...(natural ? {sungMidi: n.midi} : {}), ...marksOf(nucleus)});
     let c = vowelEnd;
     coda.forEach((p, i) => {
       const d = codaTotal * (codaDur[i] / Math.max(1e-3, codaDur.reduce((a, b) => a + b, 0)));
@@ -893,7 +867,14 @@ export function planSong(notes: Note[], lyrics: string, lexicon: Lexicon, opts: 
       if (end - start > 0.4 && nextStart - end > 0.15) pitchEvents.push([end - 0.17, 'pitch', hz * 0.72, 70]);
     } else {
       const glide = Math.min(legato ? 45 : 20, Math.max(8, 150 * noteLength), Math.max(8, 400 * (start - onsetAt)));
-      pitchEvents.push([Math.min(onsetAt, start - 0.03), 'pitch', hz, yodel ? 6 : glide]);
+      const from = Math.min(onsetAt, start - 0.03);
+      if (natural && !legato && noteLength > 0.38 && voice.humanize > 0) {
+        // A quiet approach from below the first note of a phrase.
+        pitchEvents.push([from, 'pitch', hz * 2 ** (-voice.humanize * 1.25 / 12), 13]);
+        pitchEvents.push([start - 0.008, 'pitch', hz, 23]);
+      } else {
+        pitchEvents.push([from, 'pitch', hz, yodel ? 6 : glide]);
+      }
     }
     if (yodel) {
       // The register flips with the leap, just before the vowel: the folds snap
@@ -902,6 +883,7 @@ export function planSong(notes: Note[], lyrics: string, lexicon: Lexicon, opts: 
       if (r !== register) pitchEvents.push([start - 0.02, 'register', r, 8]);
       register = r;
     }
+    if (natural) return; // Shape the final vowel spans after consonant handoffs.
     // Delayed vibrato on held notes.
     if (end - start > 0.45) {
       pitchEvents.push([start - 0.06, 'vibratoDepth', 0, 60]);
@@ -923,8 +905,9 @@ export function planSong(notes: Note[], lyrics: string, lexicon: Lexicon, opts: 
     }
   }
   if (sorted.length) events.push([0, 'pitch', midiToHz(sorted[0].midi), 0]);
+  if (natural) songPhrasing(pitchEvents, segments, voice);
   if (opts.directions?.length) directWords(pitchEvents, opts.directions, lyrics, syllables, assignments, notes, segments, voice, cartoon);
-  events.push(...pitchEvents);
+  for (const e of pitchEvents) events.push(e);
   events.sort((a, b) => a[0] - b[0]);
   let wordIndex: number | undefined;
   for (const a of assignments) {
@@ -957,12 +940,12 @@ export function planLiveOn(phones: Phone[], midi: number, voicePatch: Patch, opt
     t += d;
   }
   const vowelAt = t;
-  if (v >= 0) segments.push({symbol: nucleus.symbol, stress: Math.max(1, nucleus.stress), start: t, end: t + HOLD, word: 0, held: true, ...marksOf(nucleus)});
+  if (v >= 0) segments.push({symbol: nucleus.symbol, stress: Math.max(1, nucleus.stress), start: t, end: t + HOLD, word: 0, held: true, sungMidi: midi, ...marksOf(nucleus)});
   else segments.push({symbol: 'SIL', stress: 0, start: t, end: t + 0.3, word: -1});
   const events = articulate(segments, voice, false);
-  for (const name of ['tenseness', 'breath', 'loudness'] as ParamName[]) events.push([0, name, voice[name], 30]);
-  events.push([0, 'pitch', midiToHz(midi), opts.legato ? 30 : 12]);
-  events.push([0, 'vibratoDepth', 0, 40], [vowelAt + 0.25, 'vibratoDepth', voice.vibratoDepth, 180]);
+  for (const name of ['tenseness', 'breath', 'loudness', 'register', 'vibratoRate'] as ParamName[]) events.push([0, name, voice[name], 30]);
+  events.push([0, 'pitch', midiToHz(midi), opts.legato ? 30 : 12], [0, 'vibratoDepth', 0, 16]);
+  if (v >= 0) singVowel(events, voice, segments[segments.length - 1], false);
   events.sort((a, b) => a[0] - b[0]);
   return compileScore(events, vowelAt + HOLD);
 }

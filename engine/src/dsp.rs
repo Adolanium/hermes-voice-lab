@@ -178,10 +178,31 @@ impl Resampler {
     }
 }
 
+/// A lossless delay allpass. Spread a sharp reflection into a train of
+/// quieter ones without changing the magnitude response of the wet signal.
+struct Diffuser {
+    line: Vec<f32>,
+    pos: usize,
+}
+
+impl Diffuser {
+    fn new(len: usize) -> Self {
+        Self { line: vec![0.0; len], pos: 0 }
+    }
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.line[self.pos] - 0.63 * x;
+        self.line[self.pos] = x + 0.63 * y;
+        self.pos = (self.pos + 1) % self.line.len();
+        y
+    }
+}
+
 /// A compact feedback delay network room: four lines, Householder mixing,
 /// one-pole damping. Buffers are allocated once at construction.
 pub struct Room {
     lines: [Vec<f32>; 4],
+    diffuse: [Diffuser; 4],
     pos: [usize; 4],
     damp: [f32; 4],
     feedback: f32,
@@ -198,6 +219,8 @@ impl Room {
         let mean = ms.iter().sum::<f32>() / 4.0 * 0.001;
         Self {
             lines: [vec![0.0; len(ms[0])], vec![0.0; len(ms[1])], vec![0.0; len(ms[2])], vec![0.0; len(ms[3])]],
+            // Each ear gets its own pair of short, unequal delays.
+            diffuse: [2.3, 6.7, 3.1, 8.3].map(|m| Diffuser::new(len(m))),
             pos: [0; 4],
             damp: [0.0; 4],
             feedback: 10f32.powf(-3.0 * mean / rt60),
@@ -224,13 +247,19 @@ impl Room {
             self.lines[i][self.pos[i]] = if v.is_finite() { v } else { 0.0 };
             self.pos[i] = (self.pos[i] + 1) % self.lines[i].len();
         }
-        (out[0] - out[2] * 0.6 + out[1] * 0.3, out[1] - out[3] * 0.6 + out[2] * 0.3)
+        let left = self.diffuse[0].process(out[0] - out[2] * 0.6 + out[1] * 0.3);
+        let right = self.diffuse[2].process(out[1] - out[3] * 0.6 + out[2] * 0.3);
+        (self.diffuse[1].process(left), self.diffuse[3].process(right))
     }
     pub fn reset(&mut self) {
         for l in self.lines.iter_mut() {
             l.iter_mut().for_each(|v| *v = 0.0);
         }
         self.pre.iter_mut().for_each(|v| *v = 0.0);
+        for d in &mut self.diffuse {
+            d.line.fill(0.0);
+            d.pos = 0;
+        }
         self.damp = [0.0; 4];
     }
 }

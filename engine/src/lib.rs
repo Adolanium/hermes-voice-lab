@@ -118,7 +118,12 @@ pub extern "C" fn score_staging() -> *mut f32 {
 
 #[no_mangle]
 pub extern "C" fn score_capacity() -> u32 {
-    voice::MAX_EVENTS as u32
+    voice().map(|v| (v.staging.len() / 4) as u32).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn score_reserve(count: u32) -> u32 {
+    voice().map(|v| v.reserve_score(count as usize) as u32).unwrap_or(0)
 }
 
 #[no_mangle]

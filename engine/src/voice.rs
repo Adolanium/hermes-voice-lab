@@ -10,7 +10,8 @@ use crate::params::{self, *};
 use crate::tract::{self, Shape, N, TEETH};
 
 pub const MAX_BLOCK: usize = 4096;
-pub const MAX_EVENTS: usize = 65_536;
+const INITIAL_EVENTS: usize = 65_536;
+const MAX_EVENTS: usize = 262_144;
 const CONTROL: u32 = 32;
 /// Overall level calibration so the default patch peaks well below 0 dBFS.
 const MASTER: f32 = 15.0;
@@ -144,7 +145,7 @@ pub struct Voice {
     period_amp: f32,
     vib_phase: f32,
     drift: f32,
-    drift_velocity: f32,
+    drift_target: f32,
     f0: f32,
     // Glottis and lungs.
     lungs: f64,
@@ -243,7 +244,7 @@ impl Voice {
             period_amp: 1.0,
             vib_phase: 0.0,
             drift: 0.0,
-            drift_velocity: 0.0,
+            drift_target: 0.0,
             f0: 210.0,
             lungs: 0.0,
             d_lungs: 0.0,
@@ -291,8 +292,8 @@ impl Voice {
             sum_n: 0,
             peak: 0.0,
             resets: 0,
-            staging: vec![0.0; MAX_EVENTS * 4],
-            events: Vec::with_capacity(MAX_EVENTS),
+            staging: vec![0.0; INITIAL_EVENTS * 4],
+            events: Vec::with_capacity(INITIAL_EVENTS),
             next_event: 0,
             playing: false,
             looping: false,
@@ -380,14 +381,33 @@ impl Voice {
         // Oscillation builds up and dies away over a few cycles.
         let k = if target_amp > self.voicing_amp { 1.0 - (-dt / 0.008).exp() } else { 1.0 - (-dt / 0.005).exp() };
         self.voicing_amp += (target_amp - self.voicing_amp) * k;
+        // A low-pass filter driven by white noise loses variance as the control
+        // interval shrinks. Normalize its innovation so that changing the tract
+        // length (and therefore the internal sample rate) preserves the drift.
+        // A second pole smooths that target before it moves the vocal folds.
+        let h = p[HUMANIZE];
+        let k = 1.0 - (-dt * 8.0).exp();
+        self.drift_target += (k * (2.0 - k)).sqrt() * self.rng.gauss() - k * self.drift_target;
+        self.drift += (self.drift_target - self.drift) * (1.0 - (-dt * 5.0).exp());
+        let drift = self.drift.clamp(-1.5, 1.5) * h;
+        self.vib_phase = (self.vib_phase + p[VIB_RATE] * (1.0 + 0.065 * drift) * dt).fract();
+        let vibrato = p[VIB_DEPTH] * (2.0 * std::f32::consts::PI * self.vib_phase).sin();
+        let cents = vibrato * 85.0 * (1.0 + 0.16 * drift) + 14.0 * drift;
+        self.f0 = p[PITCH] * 2f32.powf(cents / 1200.0);
+
         // Thinner, stiffer folds at high pitch open less; more effort opens more.
         self.swing = GLOTTIS_SWING * (0.55 + 0.65 * p[LOUDNESS]) * (210.0 / self.f0.max(60.0)).powf(0.35).clamp(0.6, 1.5);
         // Voice quality: tenseness shortens the open phase, skews it and makes
         // the closure firmer.
-        let t = p[TENSENESS];
+        // A small change of contact time moves the harmonic balance as well
+        // as the pitch. Keep a steady source when Humanize is down.
+        let t = (p[TENSENESS] + 0.065 * drift + 0.14 * h * vibrato).clamp(0.0, 1.0);
         self.open_quotient = (0.82 - 0.4 * t + 0.1 * p[BREATH]).clamp(0.35, 0.95);
         self.speed_quotient = 1.4 + 1.6 * t;
-        self.sharpness = (0.1 + 0.75 * t).clamp(0.0, 1.0);
+        // Ease the collision at the top of the range. With a short period,
+        // a single upper partial can land on a strong tract resonance.
+        let high = smooth(365.0, 720.0, self.f0);
+        self.sharpness = (0.16 + 0.86 * t).clamp(0.0, 1.0) * (1.0 - 0.28 * high);
         // Falsetto: only the thin edges of the folds vibrate, so the pulse is
         // smooth and symmetric, its swing small, and the folds never close
         // fully (a posterior gap leaks air).
@@ -434,15 +454,6 @@ impl Voice {
         self.jet_tilt.lowpass(6000.0, 0.6, self.int_rate);
         self.asp_filter.bandpass(1500.0, 0.45, self.int_rate);
         self.tilt_coeff = 1.0 - (-2.0 * std::f64::consts::PI * 1500.0 / self.int_rate as f64).exp();
-
-        // Pitch with vibrato and slow drift (cents).
-        let h = p[HUMANIZE];
-        self.vib_phase = (self.vib_phase + p[VIB_RATE] * (1.0 + 0.04 * h * self.drift) * dt).fract();
-        let vib = p[VIB_DEPTH] * 85.0 * (2.0 * std::f32::consts::PI * self.vib_phase).sin();
-        self.drift_velocity += (self.rng.gauss() * 0.9 - self.drift_velocity) * (dt * 4.0).min(1.0);
-        self.drift += (self.drift_velocity - self.drift) * (dt * 1.8).min(1.0);
-        let cents = vib + 14.0 * h * self.drift;
-        self.f0 = p[PITCH] * 2f32.powf(cents / 1200.0);
 
         // Display telemetry.
         let mouth = self.airway.u[N] as f32;
@@ -733,10 +744,20 @@ impl Voice {
 
     // ---- Score -----------------------------------------------------------
 
+    /// Long, dense songs can exceed the initial allocation. Grow on score
+    /// submission only, before JS obtains a view into the staging buffer.
+    pub fn reserve_score(&mut self, count: usize) -> usize {
+        if count > self.staging.len() / 4 && count <= MAX_EVENTS {
+            self.staging.resize(count * 4, 0.0);
+            self.events.reserve(count - self.events.len());
+        }
+        self.staging.len() / 4
+    }
+
     /// Parse `count` events from the staging buffer: [seconds, param, value, tau_ms].
     /// Events are sorted by time; ties keep submission order. No allocation.
     pub fn load_score(&mut self, count: usize, length_seconds: f32) -> usize {
-        let count = count.min(MAX_EVENTS);
+        let count = count.min(self.staging.len() / 4);
         self.events.clear();
         let mut last = 0u64;
         for i in 0..count {

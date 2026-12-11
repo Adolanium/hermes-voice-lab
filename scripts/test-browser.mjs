@@ -62,6 +62,39 @@ try {
   await expect(sharp).toHaveAttribute('aria-pressed', 'false');
   console.log('Responsive layouts, theme, duet, restored vowel and 3D airway passed.');
 
+  await page.getByRole('tab', {name: 'Sing'}).click();
+  const voice = page.getByLabel('Voice presets');
+  await voice.selectOption('belt');
+  const depth = page.getByRole('slider', {name: 'Vibrato depth'});
+  await depth.fill('0');
+  await expect(voice).toHaveValue('');
+  await voice.selectOption('velvet');
+  await expect(depth).toHaveValue('512');
+  await page.getByLabel('Load example song').selectOption('stars');
+  await expect(page.getByLabel('Lyrics', {exact: true})).toHaveValue(/Stay with me/);
+  const duet = page.getByLabel('Duet', {exact: true});
+  await expect(duet).toHaveValue('double');
+  await page.setViewportSize({width: 390, height: 844});
+  await checkWidth();
+  await page.setViewportSize({width: 1440, height: 960});
+  const partner = page.getByLabel("Second singer's voice");
+  await expect(partner).toHaveCount(0);
+  await duet.selectOption('thirdAbove');
+  await expect(partner).toBeVisible();
+  await duet.selectOption('double');
+  await button('Sing').click();
+  await expect(page.locator('.hvl-karaoke')).toContainText('Stay');
+  await page.locator('.hvl-demo').click();
+  await voice.selectOption('lyric');
+  const [songFile] = await Promise.all([page.waitForEvent('download', {timeout: 60000}), button('Export WAV').click()]);
+  const song = await readFile(await songFile.path());
+  assert.equal(song.readUInt16LE(22), 2);
+  assert.equal(song.readUInt32LE(24), 48000);
+  // The CLI and browser must plan the same two takes down to the PCM samples.
+  assert.ok(song.equals(await readFile('docs/media/till-the-stars-fade.wav')), 'double track differs from the published render');
+  await voice.selectOption('signature');
+  console.log('Singing presets, live double tracking and stereo export passed.');
+
   await page.getByRole('tab', {name: 'Beat'}).click();
   await button('Play').click();
   await expect(page.locator('.hvl-demo')).toHaveText('Stop');
@@ -137,6 +170,16 @@ try {
   }
   await expect(button('Overdub')).toBeDisabled();
   await button('Stop loop').click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('Open project').click()]);
+  await chooser.setFiles('docs/media/till-the-stars-fade.voicelab.json');
+  await expect(voice).toHaveValue('lyric');
+  await expect(duet).toHaveValue('double');
+  await button('Clip studio').click();
+  await expect(button('Harmony')).toBeVisible();
+  const [trio] = await Promise.all([page.waitForEvent('download', {timeout: 60000}), button('Export WAV').click()]);
+  assert.ok((await readFile(await trio.path())).equals(await readFile('docs/media/till-the-stars-fade-trio.wav')), 'trio differs from the published render');
+  await button('Back to instrument').click();
+  console.log('Shared project and three-part arrangement export passed.');
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
     get() { throw new DOMException('Storage unavailable', 'SecurityError'); },
   }));

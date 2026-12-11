@@ -12,6 +12,7 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Engine, renderScore} from '../core/engine';
 import {clipSamples, planEnsemble, renderEnsemble} from '../core/ensemble';
+import {mixDuet} from '../core/duet';
 import {duetScore, newProject, projectScore, songFromScore, validateProject, type Mode} from '../core/project';
 import {importScoreFile} from '../core/score-import';
 import {decodeLexicon} from '../core/text';
@@ -65,6 +66,7 @@ const lexicon = decodeLexicon(gunzipSync(readFileSync(join(here, 'lexicon.txt.gz
 const module = new WebAssembly.Module(readFileSync(join(here, 'voice_lab_engine.wasm')));
 const seed = Number(args.get('seed') || 1);
 const started = performance.now();
+const mono = args.get('channels') === '1';
 let left: Float32Array, right: Float32Array, resets: number, warnings: string[] = [];
 if (mode === 'ensemble') {
   if (!project.ensemble) fail('The project has no ensemble arrangement');
@@ -80,16 +82,17 @@ if (mode === 'ensemble') {
   // A duet: the second singer from a second engine, mixed in (both slightly lower).
   const second = mode === 'sing' ? duetScore(project, lexicon) : null;
   if (second) {
-    const [l2, r2] = renderScore(new Engine(module, rate, seed + 1), second.score, second.voice);
-    const n = Math.max(left.length, l2.length);
-    const mix = (a: Float32Array, b: Float32Array) => { const out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = 0.72 * ((a[i] ?? 0) + (b[i] ?? 0)); return out; };
-    [left, right] = [mix(left, l2), mix(right, r2)];
+    const partner = new Engine(module, rate, seed + 1);
+    [left, right] = mixDuet([left, right], renderScore(partner, second.score, second.voice));
+    resets += partner.state()[15];
   }
 }
 const elapsed = (performance.now() - started) / 1000;
-const mono = args.get('channels') === '1';
-writeFileSync(output, encodeWav(mono ? [left] : [left, right], rate));
-const stats = measure(left);
+// Preserve both singers when folding a stereo performance down to mono.
+if (mono) for (let i = 0; i < left.length; i++) left[i] = (left[i] + right[i]) / 2;
+const channels = mono ? [left] : [left, right];
+writeFileSync(output, encodeWav(channels, rate));
+const stats = measure(...channels);
 process.stdout.write(JSON.stringify({
   ok: true, output, mode, sampleRate: rate, channels: mono ? 1 : 2, seconds: left.length / rate,
   peak: Number(stats.peak.toFixed(4)), rms: Number(stats.rms.toFixed(4)), renderSeconds: Number(elapsed.toFixed(3)),

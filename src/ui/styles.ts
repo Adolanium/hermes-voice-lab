@@ -255,6 +255,8 @@ export const CSS = `
 .hvl-sing .hvl-btn { height: 31px; padding: 0 8px; font-size: 12px; }
 .hvl-sing .hvl-row label { font-size: 12px; }
 .hvl-sing select { padding-inline: 6px; }
+.hvl-sing .hvl-examples { width: 102px; height: 28px; }
+.hvl-delivery { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px 18px; }
 .hvl-sing .hvl-direction { padding-top: 2px; }
 .hvl-sing .hvl-direction select { max-width: 115px; }
 .hvl-sing .hvl-roll { height: clamp(175px, 25vh, 290px); }

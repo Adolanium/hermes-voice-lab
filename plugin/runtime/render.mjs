@@ -69,7 +69,7 @@ var META = {
   tractLength: ["Tract length", "cm", "tract", "Overall vocal tract length (size), excluding lip protrusion."],
   throat: ["Throat", "", "tract", "Pharynx width (tongue root). Wider is darker and warmer."],
   gain: ["Output", "", "output", "Output level."],
-  humanize: ["Humanize", "", "source", "Jitter, shimmer and slow pitch drift."],
+  humanize: ["Humanize", "", "source", "Jitter, shimmer, slow pitch drift and expressive changes in tone and breath."],
   space: ["Room", "", "output", "Small room reverberation."],
   lateral: ["Lateral", "", "internal", "Side channel around the tongue tip for l."],
   rhotic: ["Rhotic", "", "tract", "Bunched-r narrowing of pharynx and palate; lowers F3."],
@@ -136,8 +136,8 @@ var RANGES = {
 };
 var PARAMS = PARAM_NAMES.map((name, id) => {
   const [min, max, def] = RANGES[name];
-  const [label, unit, group, help] = META[name];
-  return { name, id, min, max, default: def, label, unit, group, help };
+  const [label, unit2, group, help] = META[name];
+  return { name, id, min, max, default: def, label, unit: unit2, group, help };
 });
 var PARAM_ID = Object.fromEntries(PARAM_NAMES.map((n2, i) => [n2, i]));
 function isParamName(name) {
@@ -188,6 +188,15 @@ var VOICE_PARAMS = [
   "drive"
 ];
 var midiToHz = (m) => 440 * 2 ** ((m - 69) / 12);
+function parseNoteName(text) {
+  const m = /^([A-Ga-g])([#♯b♭]?)(-?\d)$/.exec(text.trim());
+  if (!m) return null;
+  const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  let n2 = base[m[1].toUpperCase()];
+  if (m[2] === "#" || m[2] === "\u266F") n2 += 1;
+  if (m[2] === "b" || m[2] === "\u266D") n2 -= 1;
+  return (Number(m[3]) + 1) * 12 + n2;
+}
 
 // src/core/engine.ts
 var N_SECTIONS = 44;
@@ -283,9 +292,11 @@ var Engine = class {
     return this.e.score_capacity();
   }
   loadScore(score) {
-    const capacity = this.scoreCapacity;
-    const count = Math.min(capacity, score.events.length / 4);
-    this.f32(this.e.score_staging(), count * 4).set(score.events.subarray(0, count * 4));
+    const count = score.events.length / 4;
+    if (count > this.scoreCapacity && this.e.score_reserve(count) < count) {
+      throw new RangeError("Too many gestures in this score. Split the song into shorter sections.");
+    }
+    this.f32(this.e.score_staging(), count * 4).set(score.events);
     return this.e.score_load(count, score.length);
   }
   play(loop = false) {
@@ -333,45 +344,6 @@ function renderScore(engine, score, patch = {}, tail = 0.6) {
   const right2 = new Float32Array(total);
   renderInto(engine, left2, right2, 0, total);
   return [left2, right2];
-}
-
-// src/core/direction.ts
-function wordKey(text) {
-  return text.normalize("NFC").toLowerCase().replace(/^\[|\]$/g, "").replace(/[-.,!?:;“”"]/g, "");
-}
-function lyricWords(lyrics) {
-  const counts = /* @__PURE__ */ new Map();
-  return lyrics.trim().split(/\s+/).flatMap((label, index) => {
-    const word = wordKey(label);
-    if (!word || word === "_") return [];
-    const occurrence = (counts.get(word) ?? 0) + 1;
-    counts.set(word, occurrence);
-    return [{ word, occurrence, label, index }];
-  });
-}
-function sameWord(a, b) {
-  return a.word === b.word && a.occurrence === b.occurrence;
-}
-function validateDirections(raw) {
-  if (raw === void 0) return [];
-  if (!Array.isArray(raw) || raw.length > 256) throw new TypeError("Expected up to 256 word directions");
-  const out = [];
-  for (const d of raw) {
-    const occurrence = d?.occurrence === void 0 ? 1 : d.occurrence;
-    if (!d || typeof d.word !== "string" || !wordKey(d.word) || d.word.length > 120 || /\s/.test(d.word) || !Number.isInteger(occurrence) || occurrence < 1 || occurrence > 2048 || Object.keys(d).some((k) => !["word", "occurrence", "slide", "swell", "vibratoAt"].includes(k))) throw new TypeError("Invalid word direction");
-    const dir = { word: wordKey(d.word), occurrence };
-    for (const k of ["slide", "swell"]) {
-      if (d[k] !== void 0 && typeof d[k] !== "boolean") throw new TypeError(k + " must be boolean");
-      if (d[k]) dir[k] = true;
-    }
-    if (d.vibratoAt !== void 0) {
-      if (!Number.isFinite(d.vibratoAt) || d.vibratoAt < 0 || d.vibratoAt > 1) throw new RangeError("vibratoAt must be 0\u20131");
-      dir.vibratoAt = d.vibratoAt;
-    }
-    if (out.some((x) => sameWord(x, dir))) throw new TypeError("Duplicate word direction");
-    out.push(dir);
-  }
-  return out;
 }
 
 // src/core/vowels.generated.json
@@ -535,6 +507,168 @@ function vowelTarget(phone) {
   return PHONEMES[phone.symbol].target;
 }
 var VOWEL_CALIBRATION = Object.entries(V).map(([symbol, row]) => ({ symbol, model: row.model, target: row.target }));
+
+// src/core/phrasing.ts
+var unit = (n2) => Math.max(0, Math.min(1, n2));
+var amount = (v) => Math.sqrt(v.humanize);
+function writer(events) {
+  return (time, name, value, tau) => {
+    events.push([Math.max(0, time), name, clampParam(name, value), tau]);
+  };
+}
+function* phrases(segments) {
+  let from = 0;
+  for (let i = 0; i <= segments.length; i++) {
+    if (i < segments.length && segments[i].symbol !== "SIL") continue;
+    if (i > from) {
+      const vowels2 = segments.slice(from, i).filter((s) => isVowel(s.symbol));
+      if (vowels2.length) yield { first: segments[from], last: segments[i - 1], vowels: vowels2 };
+    }
+    from = i + 1;
+  }
+}
+function balanceConsonants(events, segments, v) {
+  const at = writer(events);
+  const h = amount(v);
+  if (!h) return;
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i], gap = segments[i + 1];
+    if (gap?.symbol === "SIL" && !s.unreleased && ["T", "D", "P", "K"].includes(s.symbol)) {
+      const cut = s.symbol === "T" || s.symbol === "D" ? 0.51 : 0.37;
+      at(Math.max(s.start, s.end - 0.042), "gain", v.gain * (1 - cut * h), 9);
+      at(s.end + Math.min(0.06, (gap.end - gap.start) / 2), "gain", v.gain, 12);
+    } else if (["S", "Z", "SH", "CH"].includes(s.symbol)) {
+      at(s.start - 0.016, "gain", v.gain * (1 - 0.19 * h), 13);
+      at(s.end - 0.013, "gain", v.gain, 15);
+    }
+  }
+}
+function speechPhrasing(segments, v, expression) {
+  const events = [];
+  const at = writer(events);
+  const h = amount(v);
+  const pitch = (steps) => v.pitch * 2 ** (steps * expression / 12);
+  at(0, "vibratoDepth", 0, 0);
+  for (const { first, last, vowels: vowels2 } of phrases(segments)) {
+    const accents = vowels2.filter((s) => s.stress === 1);
+    const opening = accents[0], focus = accents.at(-1);
+    const question = last.boundary === "question";
+    at(first.start - 0.05, "pitch", pitch(0.8), 12);
+    at(first.start - 0.05, "breath", v.breath + 0.17 * h, 20);
+    at(first.start - 0.05, "tenseness", v.tenseness - 0.14 * h, 20);
+    at(first.start - 0.045, "loudness", v.loudness, 17);
+    for (const s of vowels2) {
+      const progress = (s.start - first.start) / Math.max(0.2, last.end - first.start);
+      const final2 = s === vowels2.at(-1);
+      const duration = s.end - s.start;
+      const weight = s === focus ? 1 : s === opening ? 0.85 : s.stress === 1 ? 0.52 : s.stress === 0 ? -0.45 : 0;
+      const accent = 1.25 - 7.2 * progress + weight * 6 + (s === opening ? 1.6 : 0);
+      const peak = question && final2 ? -1.5 : accent + (last.boundary === "exclaim" ? 1.2 : 0);
+      at(s.start - 0.046, "pitch", pitch(peak), Math.min(39, duration * 255));
+      at(s.start - 0.024, "loudness", v.loudness + weight * 0.078 - 0.034 * progress, 26);
+      at(s.start - 0.018, "tenseness", v.tenseness + (weight * 0.16 - 0.065 - progress * 0.065) * h, 27);
+      at(s.start - 0.018, "breath", v.breath + (0.16 - 0.095 * weight) * h, 23);
+      if (final2) {
+        const end = question ? 10.2 : last.boundary === "comma" ? -0.6 : -10.4;
+        at(s.start + duration * 0.29, "pitch", pitch(end), Math.min(62, (last.end - s.start) * 200));
+        at(s.start + duration * 0.46, "loudness", v.loudness - 0.16 * h, 47);
+        at(s.start + duration * 0.43, "breath", v.breath + 0.32 * h, 49);
+        at(s.start + duration * 0.43, "tenseness", v.tenseness - 0.19 * h, 48);
+      } else if (s.stress === 1 && duration > 0.11) {
+        at(s.start + duration * 0.36, "pitch", pitch(peak - 3.1), 37);
+      }
+    }
+  }
+  balanceConsonants(events, segments, v);
+  return events;
+}
+function singVowel(events, v, s, final2) {
+  const at = writer(events);
+  const h = amount(v);
+  const duration = s.end - s.start;
+  if (duration <= 0) return;
+  const onset = s.start - Math.min(0.028, duration * 0.24);
+  const high = unit(((s.sungMidi ?? 60) - 60) / 18);
+  const held = unit((duration - 0.14) / 0.35);
+  const level = v.loudness - (s.stress === 0 ? 0.075 : 0) - 0.049 * h;
+  at(onset, "vibratoDepth", 0, 16);
+  const mix = (0.035 + 0.36 * high ** 2) * h * (1 - v.register);
+  at(onset, "register", v.register + mix, 37);
+  at(onset, "loudness", level - 0.095 * held * h, 18);
+  at(onset, "breath", v.breath + (0.05 + 0.23 * held) * h, 21);
+  at(onset, "tenseness", v.tenseness + (0.04 - 0.16 * held) * h, 23);
+  if (duration > 0.125) {
+    at(s.start + 0.021, "loudness", level + 0.064 * h, Math.min(65, duration * 155));
+    at(s.start + 0.01, "tenseness", v.tenseness + (0.12 - 0.065 * high) * h, Math.min(50, duration * 125));
+    at(s.start + 0.02, "breath", v.breath + 0.06 * h, Math.min(60, duration * 120));
+  }
+  if (duration < 0.28) return;
+  const depth = v.vibratoDepth * (0.62 + held * (0.38 + 0.82 * h));
+  const enter = Math.min(0.32, 0.28 * duration);
+  at(s.start, "vibratoRate", v.vibratoRate - 0.57 * h, 70);
+  at(s.start + enter, "vibratoDepth", depth, Math.min(136, duration * 155));
+  at(s.start + Math.min(0.63, duration * 0.48), "vibratoRate", v.vibratoRate + 0.32 * h, 125);
+  if (duration > 0.85 && h > 0) {
+    const sustain = s.start + Math.min(0.7, duration * 0.43);
+    at(sustain, "breath", v.breath + 0.17 * h, 110);
+    at(sustain, "tenseness", v.tenseness - 0.08 * h, 105);
+    at(sustain, "loudness", level + 0.125 * h, 115);
+  }
+  if (s.held) return;
+  const fade = Math.min(0.4, duration * 0.34);
+  if (final2) at(s.end - fade, "register", v.register + mix + 0.15 * h, fade * 250);
+  at(s.end - fade, "loudness", level - (final2 ? 0.22 : 0.083) * h, fade * 235);
+  at(s.end - fade, "tenseness", v.tenseness - 0.19 * h, fade * 220);
+  at(s.end - fade, "breath", v.breath + (final2 ? 0.43 : 0.19) * h, fade * 240);
+  if (final2) at(s.end - fade * 0.48, "vibratoDepth", depth * 0.25, fade * 125);
+}
+function songPhrasing(events, segments, v) {
+  if (!segments.some((s) => isVowel(s.symbol))) return;
+  events.push([0, "vibratoDepth", 0, 0]);
+  for (const { vowels: vowels2 } of phrases(segments)) {
+    for (const s of vowels2) singVowel(events, v, s, s === vowels2.at(-1));
+  }
+  balanceConsonants(events, segments, v);
+}
+
+// src/core/direction.ts
+function wordKey(text) {
+  return text.normalize("NFC").toLowerCase().replace(/^\[|\]$/g, "").replace(/[-.,!?:;“”"]/g, "");
+}
+function lyricWords(lyrics) {
+  const counts = /* @__PURE__ */ new Map();
+  return lyrics.trim().split(/\s+/).flatMap((label, index) => {
+    const word = wordKey(label);
+    if (!word || word === "_") return [];
+    const occurrence = (counts.get(word) ?? 0) + 1;
+    counts.set(word, occurrence);
+    return [{ word, occurrence, label, index }];
+  });
+}
+function sameWord(a, b) {
+  return a.word === b.word && a.occurrence === b.occurrence;
+}
+function validateDirections(raw) {
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw) || raw.length > 256) throw new TypeError("Expected up to 256 word directions");
+  const out = [];
+  for (const d of raw) {
+    const occurrence = d?.occurrence === void 0 ? 1 : d.occurrence;
+    if (!d || typeof d.word !== "string" || !wordKey(d.word) || d.word.length > 120 || /\s/.test(d.word) || !Number.isInteger(occurrence) || occurrence < 1 || occurrence > 2048 || Object.keys(d).some((k) => !["word", "occurrence", "slide", "swell", "vibratoAt"].includes(k))) throw new TypeError("Invalid word direction");
+    const dir = { word: wordKey(d.word), occurrence };
+    for (const k of ["slide", "swell"]) {
+      if (d[k] !== void 0 && typeof d[k] !== "boolean") throw new TypeError(k + " must be boolean");
+      if (d[k]) dir[k] = true;
+    }
+    if (d.vibratoAt !== void 0) {
+      if (!Number.isFinite(d.vibratoAt) || d.vibratoAt < 0 || d.vibratoAt > 1) throw new RangeError("vibratoAt must be 0\u20131");
+      dir.vibratoAt = d.vibratoAt;
+    }
+    if (out.some((x) => sameWord(x, dir))) throw new TypeError("Duplicate word direction");
+    out.push(dir);
+  }
+  return out;
+}
 
 // src/core/russian.ts
 var vowels = { \u0430: "AA", \u044F: "AA", \u043E: "O", \u0451: "O", \u0443: "U", \u044E: "U", \u044D: "EH", \u0435: "EH", \u0438: "IY", \u044B: "IH" };
@@ -1271,7 +1405,7 @@ var CORONAL_BURST = { T: { gap: 0.84, hold: 0.022 }, D: { gap: 0.84, hold: 0.012
 var NASAL_VOWEL = 0.6;
 var BREATHY = 0.6;
 var CORONAL_SHAPE = { tongueX: 0.85, tongueY: 0.6, jaw: 0.4 };
-var CORONAL_BODY = { T: 0.7, D: 0.7, N: 0.7, S: 0.7, Z: 0.7 };
+var CORONAL_BODY = { T: 0.7, D: 0.7, N: 0.7, S: 0.7, Z: 0.7, DH: 0.42 };
 var CORONAL_SLIDE = 22;
 var INITIAL_CLOSURE = 0.85;
 function voiceDefaults(voice) {
@@ -1290,9 +1424,13 @@ function articulate(segments, voice, withPreamble = true) {
   const tagged = [];
   const at = (t, name, value, tau, seg = -1) => tagged.push({ t: Math.max(0, t), name, value: clampParam(name, value), tau, seg, order: tagged.length });
   const holds = [];
-  const vowelIdx = segments.map((s, i) => isVowel(s.symbol) ? i : -1).filter((i) => i >= 0);
-  const nextVowel = (i) => segments[vowelIdx.find((v) => v > i) ?? -1];
-  const prevVowel = (i) => segments[[...vowelIdx].reverse().find((v) => v < i) ?? -1];
+  const ahead = [];
+  const behind = [];
+  for (let i = 1; i < segments.length; i++) {
+    const j = segments.length - i - 1;
+    behind[i] = isVowel(segments[i - 1].symbol) ? segments[i - 1] : behind[i - 1];
+    ahead[j] = isVowel(segments[j + 1].symbol) ? segments[j + 1] : ahead[j + 1];
+  }
   let inPhrase = false;
   segments.forEach((s, i) => {
     if (s.symbol === "SIL") {
@@ -1318,6 +1456,25 @@ function articulate(segments, voice, withPreamble = true) {
         const toward = (name) => (target[name] ?? 0.5) + k * (PALATAL[name] - (target[name] ?? 0.5));
         target = { ...target, tongueX: toward("tongueX"), tongueY: toward("tongueY") };
       }
+      if (s.sungMidi !== void 0) {
+        const height = Math.min(1, Math.max(0, (s.sungMidi - 62) / 16));
+        const jaw = target.jaw ?? 0.5;
+        const open = (1 - jaw) * height * 0.29 * Math.sqrt(voice.humanize ?? 0.45);
+        if (open > 1e-3) {
+          if (dur > 0.43 || s.held) {
+            anchors.push({ time: s.start + 0.054, target, seg: i });
+            anchors.push({
+              time: s.start + Math.min(0.43, dur * 0.52),
+              seg: i,
+              tau: Math.min(84, dur * 85),
+              target: { jaw: jaw + open, tongueY: Math.max(0, (target.tongueY ?? 0.5) - open * 0.52) }
+            });
+            if (ph.offglide && !s.held) anchors.push({ time: s.end - 0.1, target: { ...ph.offglide, rhotic: 0 }, seg: i });
+            return;
+          }
+          target = { ...target, jaw: jaw + open * 0.42 };
+        }
+      }
       if (s.held) {
         anchors.push({ time: s.start + Math.min(0.06, 0.38 * dur), target, seg: i });
       } else if (ph.offglide) {
@@ -1330,7 +1487,7 @@ function articulate(segments, voice, withPreamble = true) {
       return;
     }
     if (s.symbol === "HH") {
-      const v = nextVowel(i);
+      const v = ahead[i];
       if (v) anchors.push({ time: s.start + 0.2 * dur, target: vowelTarget({ symbol: v.symbol, stress: v.stress }), seg: i });
       return;
     }
@@ -1343,7 +1500,7 @@ function articulate(segments, voice, withPreamble = true) {
       anchors.push({ time: prevocalic ? s.start + 0.9 * dur : s.start - 0.03, target: { ...body, ...PALATAL }, tau: 18, lead: 4, seg: i });
     } else if (CORONAL_BODY[s.symbol] !== void 0) {
       const k = CORONAL_BODY[s.symbol];
-      const near = segments[i + 1] && isVowel(segments[i + 1].symbol) ? segments[i + 1] : segments[i - 1] && isVowel(segments[i - 1].symbol) ? segments[i - 1] : nextVowel(i) ?? prevVowel(i);
+      const near = segments[i + 1] && isVowel(segments[i + 1].symbol) ? segments[i + 1] : segments[i - 1] && isVowel(segments[i - 1].symbol) ? segments[i - 1] : ahead[i] ?? behind[i];
       const v = near ? vowelTarget({ symbol: near.symbol, stress: near.stress }) : SCHWA;
       const mix = (name) => (v[name] ?? 0.5) + k * (CORONAL_SHAPE[name] - (v[name] ?? 0.5));
       const prevocalic = segments[i + 1] && isVowel(segments[i + 1].symbol);
@@ -1382,7 +1539,7 @@ function articulate(segments, voice, withPreamble = true) {
     const t = ph.target;
     const dur = s.end - s.start;
     const next = segments[i + 1];
-    const nv = nextVowel(i) ?? prevVowel(i);
+    const nv = ahead[i] ?? behind[i];
     const vowelLips = nv ? vowelTarget({ symbol: nv.symbol, stress: nv.stress }) : SCHWA;
     const complete = ph.manner === "stop" || ph.manner === "nasal" || ph.manner === "affricate" || ph.manner === "click";
     const closeTau = s.symbol === "DX" ? 4 : complete ? 9 : 14;
@@ -1398,7 +1555,7 @@ function articulate(segments, voice, withPreamble = true) {
     const closures = ["lipOpen", "tipClose", "dorsumClose"];
     for (const param of closures) {
       if (t[param] === void 0) continue;
-      const stopped = s.symbol === "DH" && param === "tipClose" && (phraseInitial || ["stop", "nasal"].includes(PHONEMES[prevSeg.symbol]?.manner));
+      const stopped = s.symbol === "DH" && param === "tipClose" && (phraseInitial || prevSeg.symbol === "L" || ["stop", "nasal"].includes(PHONEMES[prevSeg.symbol]?.manner));
       at(onset, param, stopped ? 1 : t[param], closeTau, i);
       if (stopped) at(s.start + 0.45 * dur, param, t[param], 6, i);
       holds.push({ seg: i, name: param, start: onset, end: s.end, tau: releaseTau, value: t[param] });
@@ -1484,11 +1641,15 @@ function articulate(segments, voice, withPreamble = true) {
 }
 function resolveGestures(tagged, holds, ev) {
   holds.sort((a, b) => a.start - b.start);
+  tagged.sort((a, b) => a.t - b.t);
+  let first = 0;
   for (const e of tagged) {
     if (e.seg < 0) continue;
-    for (const h of holds) {
+    while (first < holds.length && holds[first].end <= e.t) first++;
+    for (let i = first; i < holds.length && holds[i].start <= e.t; i++) {
+      const h = holds[i];
       const opens = h.name === "lipOpen" ? e.value > h.value : e.value < h.value;
-      if (h.name === e.name && h.seg < e.seg && opens && e.t >= h.start && e.t < h.end) {
+      if (h.name === e.name && h.seg < e.seg && opens && e.t < h.end) {
         e.t = h.end;
         e.tau = Math.min(e.tau, h.tau);
       }
@@ -1561,60 +1722,9 @@ function planWords(words, opts = {}) {
     t += 0.25;
   }
   const events = articulate(segments, voice, true);
-  events.push(...intonation(segments, voice.pitch, expression), ...dynamics(segments, voice.loudness));
+  events.push(...speechPhrasing(segments, voice, expression));
   events.sort((a, b) => a[0] - b[0]);
   return { score: compileScore(events, t + 0.1), segments, words, warnings: [] };
-}
-var INTONATION_SCALE = 2.6;
-function intonation(segments, base, expressionSetting) {
-  const expression = expressionSetting * INTONATION_SCALE;
-  const ev = [];
-  const st = (semitones) => base * 2 ** (semitones / 12);
-  let phraseStart = 0;
-  const phrases2 = [];
-  segments.forEach((s, i) => {
-    if (s.symbol === "SIL") {
-      if (i > phraseStart) phrases2.push([phraseStart, i]);
-      phraseStart = i + 1;
-    }
-  });
-  for (const [a, b] of phrases2) {
-    const seg = segments.slice(a, b);
-    const vowels2 = seg.filter((s) => isVowel(s.symbol));
-    if (!vowels2.length) continue;
-    const t0 = seg[0].start;
-    const t1 = seg[seg.length - 1].end;
-    const end = seg[seg.length - 1].boundary ?? "period";
-    const accents = vowels2.filter((v) => v.stress === 1);
-    const firstAccent = accents[0];
-    ev.push([t0 - 0.05, "pitch", st(1 * expression), 0]);
-    vowels2.forEach((v, k) => {
-      const pos = (v.start - t0) / Math.max(0.2, t1 - t0);
-      const declination = 1.2 * expression - 3.5 * expression * pos;
-      const isLast = k === vowels2.length - 1;
-      let semis = declination;
-      if (v.stress === 1) semis += (v === firstAccent ? 3.2 : 2) * expression;
-      if (v.stress === 0) semis -= 0.8 * expression;
-      if (isLast && end === "question") semis = 4.5 * expression + 1;
-      else if (isLast && end === "exclaim") semis += 1.5 * expression;
-      const peakTime = v.start + 0.3 * (v.end - v.start);
-      ev.push([peakTime - 0.06, "pitch", st(semis), 45]);
-      if (isLast) {
-        const fin = end === "question" ? semis + 3 * expression : end === "comma" ? semis - 0.5 : -4.5 * expression - 1;
-        ev.push([v.start + 0.55 * (v.end - v.start), "pitch", st(fin), 70]);
-      }
-    });
-  }
-  return ev;
-}
-function dynamics(segments, loudness) {
-  const ev = [];
-  for (const s of segments) {
-    if (!isVowel(s.symbol)) continue;
-    const delta = s.stress === 1 ? 0.06 : s.stress === 0 ? -0.07 : 0;
-    ev.push([s.start - 0.02, "loudness", clampParam("loudness", loudness + delta), 30]);
-  }
-  return ev;
 }
 function planSpeech(input, lexicon2, opts = {}) {
   if (opts.phonemes) {
@@ -1653,7 +1763,7 @@ function lyricSyllables(lyrics, lexicon2) {
     if (isHangul(part)) {
       const trail2 = part.match(/[!?.,]+$/)?.[0] ?? "";
       const syl2 = koreanSyllables(part);
-      syl2.forEach((unit, k) => out.push({ phones: unit.phones, text: k === syl2.length - 1 ? unit.text + trail2 : unit.text, word: wi }));
+      syl2.forEach((unit2, k) => out.push({ phones: unit2.phones, text: k === syl2.length - 1 ? unit2.text + trail2 : unit2.text, word: wi }));
       return;
     }
     const spelled = part.replace(/[^A-Za-z'-]/g, "").split("-").filter(Boolean);
@@ -1754,6 +1864,7 @@ function planSong(notes, lyrics, lexicon2, opts) {
   const hum = [{ symbol: opts.hum ?? "AA", stress: 1 }];
   const cartoon = opts.style === "cartoon";
   const yodel = opts.style === "yodel";
+  const natural = !cartoon && !yodel;
   const breakMidi = sorted.length ? (Math.min(...sorted.map((n2) => n2.midi)) + Math.max(...sorted.map((n2) => n2.midi))) / 2 : 0;
   let register = voice.register;
   let syl = 0;
@@ -1763,9 +1874,9 @@ function planSong(notes, lyrics, lexicon2, opts) {
     const end = lead + (n2.start + n2.length) * beat;
     const nextStart = k + 1 < sorted.length ? lead + sorted[k + 1].start * beat : Infinity;
     const legato = k > 0 && start - (lead + (sorted[k - 1].start + sorted[k - 1].length) * beat) < 0.02;
-    let unit = syllables[syl];
-    const melisma = unit && unit.phones.length === 0;
-    if (unit) syl++;
+    let unit2 = syllables[syl];
+    const melisma = unit2 && unit2.phones.length === 0;
+    if (unit2) syl++;
     if (melisma && segments.length > 1) {
       const lastVowel = [...segments].reverse().find((s) => isVowel(s.symbol));
       if (lastVowel) {
@@ -1776,27 +1887,28 @@ function planSong(notes, lyrics, lexicon2, opts) {
           s.start += shift;
           s.end += shift;
         });
-        cursor = Math.max(cursor, lastVowel.end);
-        if (cues.length) cues[cues.length - 1].end = lastVowel.end;
+        cursor = segments[segments.length - 1].end;
+        if (cues.length) cues[cues.length - 1].end = cursor;
       }
-      pitchEvents.push([start - 0.01, "pitch", midiToHz(n2.midi), cartoon ? 110 : 40]);
+      const slide = Math.min(0.046, n2.length * beat * 0.12);
+      pitchEvents.push([start - (natural ? slide : 0.01), "pitch", midiToHz(n2.midi), cartoon ? 110 : natural ? slide * 600 : 40]);
       assignments.push({ note: n2.index, syllable: syl - 1, text: "\u2013" });
       return;
     }
-    const phones2 = unit && unit.phones.length ? unit.phones : hum;
-    assignments.push({ note: n2.index, syllable: unit ? syl - 1 : -1, text: unit?.text ?? "ah" });
-    if (unit && unit.phones.length && !unit.phones.some((p) => isVowel(p.symbol))) {
+    const phones2 = unit2 && unit2.phones.length ? unit2.phones : hum;
+    assignments.push({ note: n2.index, syllable: unit2 ? syl - 1 : -1, text: unit2?.text ?? "ah" });
+    if (unit2 && unit2.phones.length && !unit2.phones.some((p) => isVowel(p.symbol))) {
       const stop2 = (p) => ["stop", "affricate"].includes(PHONEMES[p.symbol].manner);
       const length = Math.max(0.05, Math.min(end, nextStart - 0.01) - start);
-      const durs = unit.phones.map((p, i) => i === 0 && stop2(p) ? 0.045 : ["nasal", "trill"].includes(PHONEMES[p.symbol].manner) ? length * 0.9 : stop2(p) ? 0.04 : Math.min(0.11, length * 0.7));
-      const lead2 = stop2(unit.phones[0]) ? durs[0] : 0;
+      const durs = unit2.phones.map((p, i) => i === 0 && stop2(p) ? 0.045 : ["nasal", "trill"].includes(PHONEMES[p.symbol].manner) ? length * 0.9 : stop2(p) ? 0.04 : Math.min(0.11, length * 0.7));
+      const lead2 = stop2(unit2.phones[0]) ? durs[0] : 0;
       const last = segments[segments.length - 1];
       const floor = last && last.symbol === "SIL" && last.end >= cursor - 1e-6 ? last.start + 0.02 : cursor;
       let t2 = Math.max(floor, start - lead2);
       if (t2 - cursor > 0.06) segments.push({ symbol: "SIL", stress: 0, start: cursor, end: t2, word: -1 });
       else if (segments.length) segments[segments.length - 1].end = t2;
-      cues.push({ text: unit.text, start: t2, vowel: start, end: t2 + durs.reduce((a, b) => a + b, 0), midi: n2.midi });
-      unit.phones.forEach((p, i) => {
+      cues.push({ text: unit2.text, start: t2, vowel: start, end: t2 + durs.reduce((a, b) => a + b, 0), midi: n2.midi });
+      unit2.phones.forEach((p, i) => {
         segments.push({ symbol: p.symbol, stress: 0, start: t2, end: t2 + durs[i], word: k, ...marksOf(p) });
         t2 += durs[i];
       });
@@ -1830,14 +1942,14 @@ function planSong(notes, lyrics, lexicon2, opts) {
       t += d;
     });
     const noteSeconds = Math.min(end, nextStart) - start;
-    const breath = unit && /[,.!?;:]$/.test(unit.text) && nextStart - end < BREATH && Math.min(end, nextStart) - start > 0.3;
+    const breath = unit2 && /[,.!?;:]$/.test(unit2.text) && nextStart - end < BREATH && Math.min(end, nextStart) - start > 0.3;
     const stop = breath ? nextStart - BREATH : Math.min(end, nextStart - 5e-3);
     const codaDur = coda.map((p) => sungConsonant(p, coda.length > 1));
     const codaTotal = Math.min(codaDur.reduce((a, b) => a + b, 0), (stop - start) * 0.45);
     const vowelEnd = stop - codaTotal;
-    if (unit) cues.push({ text: unit.text, start: onset.length ? segments[segments.length - onset.length].start : t, vowel: t, end: stop, midi: n2.midi });
+    if (unit2) cues.push({ text: unit2.text, start: onset.length ? segments[segments.length - onset.length].start : t, vowel: t, end: stop, midi: n2.midi });
     const weak = nucleus.stress === 0 && noteSeconds < WEAK_NOTE;
-    segments.push({ symbol: nucleus.symbol, stress: weak ? 0 : Math.max(1, nucleus.stress), start: t, end: vowelEnd, word: k, label: unit?.text, ...marksOf(nucleus) });
+    segments.push({ symbol: nucleus.symbol, stress: weak ? 0 : Math.max(1, nucleus.stress), start: t, end: vowelEnd, word: k, label: unit2?.text, ...natural ? { sungMidi: n2.midi } : {}, ...marksOf(nucleus) });
     let c = vowelEnd;
     coda.forEach((p, i) => {
       const d = codaTotal * (codaDur[i] / Math.max(1e-3, codaDur.reduce((a, b) => a + b, 0)));
@@ -1863,13 +1975,20 @@ function planSong(notes, lyrics, lexicon2, opts) {
       if (end - start > 0.4 && nextStart - end > 0.15) pitchEvents.push([end - 0.17, "pitch", hz * 0.72, 70]);
     } else {
       const glide = Math.min(legato ? 45 : 20, Math.max(8, 150 * noteLength), Math.max(8, 400 * (start - onsetAt)));
-      pitchEvents.push([Math.min(onsetAt, start - 0.03), "pitch", hz, yodel ? 6 : glide]);
+      const from = Math.min(onsetAt, start - 0.03);
+      if (natural && !legato && noteLength > 0.38 && voice.humanize > 0) {
+        pitchEvents.push([from, "pitch", hz * 2 ** (-voice.humanize * 1.25 / 12), 13]);
+        pitchEvents.push([start - 8e-3, "pitch", hz, 23]);
+      } else {
+        pitchEvents.push([from, "pitch", hz, yodel ? 6 : glide]);
+      }
     }
     if (yodel) {
       const r = n2.midi > breakMidi ? 1 : 0;
       if (r !== register) pitchEvents.push([start - 0.02, "register", r, 8]);
       register = r;
     }
+    if (natural) return;
     if (end - start > 0.45) {
       pitchEvents.push([start - 0.06, "vibratoDepth", 0, 60]);
       pitchEvents.push([start + (cartoon ? 0.12 : 0.22), "vibratoDepth", cartoon ? 0.62 : voice.vibratoDepth, cartoon ? 120 : 180]);
@@ -1889,8 +2008,9 @@ function planSong(notes, lyrics, lexicon2, opts) {
     }
   }
   if (sorted.length) events.push([0, "pitch", midiToHz(sorted[0].midi), 0]);
+  if (natural) songPhrasing(pitchEvents, segments, voice);
   if (opts.directions?.length) directWords(pitchEvents, opts.directions, lyrics, syllables, assignments, notes, segments, voice, cartoon);
-  events.push(...pitchEvents);
+  for (const e of pitchEvents) events.push(e);
   events.sort((a, b) => a[0] - b[0]);
   let wordIndex;
   for (const a of assignments) {
@@ -1939,7 +2059,7 @@ function planFaceNotes(notes, segments, bpm) {
 }
 
 // src/core/ensemble-gaze.ts
-function phrases(part, bpm) {
+function phrases2(part, bpm) {
   const spans = [];
   if (part.muted || part.level <= 0) return spans;
   const breath = Math.min(0.38, 0.6 * 60 / bpm);
@@ -1951,13 +2071,13 @@ function phrases(part, bpm) {
   return spans;
 }
 function planGlances(parts, bpm) {
-  const spans = parts.map((p) => phrases(p, bpm));
+  const spans = parts.map((p) => phrases2(p, bpm));
   return spans.map((own, index) => {
     const result = [];
     if (!own.length) return result;
     const events = spans.flatMap(
-      (phrases2, singer) => phrases2.flatMap((p, i) => {
-        const entrance = !i || p.start - phrases2[i - 1].end >= 0.72;
+      (phrases3, singer) => phrases3.flatMap((p, i) => {
+        const entrance = !i || p.start - phrases3[i - 1].end >= 0.72;
         return [
           { time: p.start + (singer === index ? 0 : 0.1), singer, on: true, entrance, end: p.end },
           { time: p.end + (singer === index ? 0.1 : 0.16), singer, on: false, entrance: false, end: p.end }
@@ -2067,12 +2187,12 @@ function planVisemes(segments) {
 
 // src/core/presets.ts
 var SIGNATURE = {
-  pitch: 212,
+  pitch: 202,
   loudness: 0.72,
-  tenseness: 0.4,
-  breath: 0.15,
-  vibratoDepth: 0.18,
-  vibratoRate: 5.4,
+  tenseness: 0.37,
+  breath: 0.21,
+  vibratoDepth: 0.22,
+  vibratoRate: 5.3,
   tractLength: 14.2,
   throat: 0.5,
   gain: 0.7,
@@ -2097,13 +2217,15 @@ var VOICE_PRESETS = [
   { id: "warm", name: "Warm", description: "Lower, rounder and softer, with a wider throat.", voice: { ...SIGNATURE, pitch: 194, tenseness: 0.2, breath: 0.3, tractLength: 14.8, throat: 0.72, space: 0.22 } },
   { id: "bright", name: "Bright", description: "Higher and firmer with a shorter tract.", voice: { ...SIGNATURE, pitch: 238, tenseness: 0.5, breath: 0.14, tractLength: 13.6, throat: 0.34 } },
   { id: "airy", name: "Airy", description: "Soft and breathy, close to the microphone.", voice: { ...SIGNATURE, pitch: 222, tenseness: 0.1, breath: 0.62, humanize: 0.5, space: 0.12 } },
-  { id: "lyric", name: "Lyric", description: "Singing voice with fuller vibrato and a little hall.", voice: { ...SIGNATURE, pitch: 330, tenseness: 0.42, breath: 0.18, vibratoDepth: 0.34, vibratoRate: 5.6, space: 0.38, loudness: 0.8 } },
+  { id: "lyric", name: "Lyric", description: "Singing voice with fuller vibrato and a little hall.", voice: { ...SIGNATURE, pitch: 330, tenseness: 0.39, breath: 0.22, vibratoDepth: 0.31, vibratoRate: 5.45, space: 0.42, loudness: 0.77, mic: 0.29, eqLow: 1.4, comp: 0.19, humanize: 0.58 } },
+  { id: "velvet", name: "Velvet", description: "An intimate mezzo with soft consonants and an airy release.", voice: { ...SIGNATURE, pitch: 183, tractLength: 15.4, tenseness: 0.21, breath: 0.48, vibratoDepth: 0.25, vibratoRate: 4.85, humanize: 0.62, mic: 0.18, eqHigh: -1.5, comp: 0.24, space: 0.23 } },
+  { id: "belt", name: "Belt", description: "A firm, forward lead with a ringing edge and steady vibrato.", voice: { ...SIGNATURE, pitch: 247, tractLength: 14.65, tenseness: 0.55, breath: 0.1, twang: 0.24, vibratoDepth: 0.27, vibratoRate: 5.75, humanize: 0.38, loudness: 0.81, comp: 0.3, eqMid: 1.5, space: 0.3 } },
   { id: "head", name: "Head voice", description: "Light falsetto: thin folds that never quite close, high and airy.", voice: { ...SIGNATURE, pitch: 440, register: 1, tenseness: 0.3, breath: 0.2, vibratoDepth: 0.22 } },
   { id: "gravel", name: "Gravel", description: "Low and rough: the ventricular folds growl, with a little fry.", voice: { ...SIGNATURE, pitch: 165, growl: 0.55, fry: 0.15, tenseness: 0.5, breath: 0.12, loudness: 0.82, tractLength: 14.8 } },
   { id: "twang", name: "Twang", description: "Bright and ringing: a narrowed epilarynx, firm and forward.", voice: { ...SIGNATURE, pitch: 250, twang: 0.8, tenseness: 0.48, breath: 0.12, throat: 0.3 } },
   { id: "child", name: "Child", description: "A child body: a 12.6 cm tract and a high, light voice.", voice: { ...SIGNATURE, pitch: 280, tractLength: 12.6, pharynx: 1.1, tenseness: 0.32, breath: 0.2, vibratoDepth: 0.12 } },
   { id: "tenor", name: "Tenor", description: "An adult male body (16.4 cm tract), singing high and bright.", voice: { ...SIGNATURE, pitch: 196, tractLength: 16.4, pharynx: 1, tenseness: 0.42, breath: 0.12, throat: 0.45, vibratoDepth: 0.22 } },
-  { id: "baritone", name: "Baritone", description: "An adult male body (16.4 cm tract) with a low, warm voice.", voice: { ...SIGNATURE, pitch: 120, tractLength: 16.4, pharynx: 1, tenseness: 0.35, breath: 0.14, throat: 0.6, humanize: 0.4 } },
+  { id: "baritone", name: "Baritone", description: "An adult male body (16.4 cm tract) with a low, warm voice.", voice: { ...SIGNATURE, pitch: 120, tractLength: 16.4, pharynx: 1, tenseness: 0.36, breath: 0.17, throat: 0.6, humanize: 0.52, mic: 0.32, eqHigh: -2, comp: 0.17, vibratoRate: 4.9 } },
   { id: "alto", name: "Alto", description: "Darker, lower feminine voice.", voice: { ...SIGNATURE, pitch: 176, tenseness: 0.3, breath: 0.22, tractLength: 15.2, throat: 0.62 } }
 ];
 var closed = { tipClose: 0, dorsumClose: 0, velum: 0, lateral: 0, voicing: 1 };
@@ -2124,6 +2246,22 @@ var AVATAR_COLORS = ["original", "rose", "jade", "violet"];
 var defaultAvatarColor = (index) => AVATAR_COLORS[index % AVATAR_COLORS.length];
 var MOVEMENTS = ["nod", "sway", "bounce", "still"];
 var defaultMovement = (index) => MOVEMENTS[index % 3];
+function readMelody(text) {
+  let start = 0;
+  const notes = [];
+  for (const token of text.trim().split(/\s+/).filter(Boolean)) {
+    const match = /^([^:]+):(\d*\.?\d+)$/.exec(token);
+    if (!match) throw new Error("Use pitch:beats or r:beats. Check \u201C" + token + "\u201D.");
+    const length = Number(match[2]);
+    const rest = /^r$/i.test(match[1]);
+    const midi = parseNoteName(match[1]);
+    if (!(length > 0) || !rest && (length < 0.0625 || length > 64 || midi === null || midi < 36 || midi > 96))
+      throw new Error("Invalid pitch or duration in \u201C" + token + "\u201D. Use C2 through C7.");
+    if (!rest) notes.push({ start, length, midi });
+    start += length;
+  }
+  return notes;
+}
 function validateEnsemble(input, checkNotes) {
   const e = input;
   if (!e || typeof e.title !== "string" || !e.title.trim() || e.title.length > 120)
@@ -2240,6 +2378,75 @@ function clipSamples(mix, excerpt) {
   return { start, end };
 }
 
+// src/core/duet.ts
+var DUET_PARTS = [["off", "Off"], ["double", "Double track"], ["octaveBelow", "Octave below"], ["fifthBelow", "Fifth below"], ["thirdAbove", "Third above"], ["custom", "Written part"]];
+function newDuet() {
+  return { part: "off", voice: "baritone", notes: [], lyrics: "" };
+}
+var MAJOR = [0, 2, 4, 5, 7, 9, 11];
+function duetNotes(melody, duet) {
+  if (duet.part === "off") return [];
+  if (duet.part === "custom") return duet.notes;
+  if (duet.part === "double") return melody.map((n2) => ({ ...n2 }));
+  const sorted = [...melody].sort((a, b) => a.start - b.start);
+  const tonic = sorted.length ? (sorted[sorted.length - 1].midi % 12 + 12) % 12 : 0;
+  const shift = (m) => {
+    if (duet.part === "octaveBelow") return m - 12;
+    if (duet.part === "fifthBelow") return m - 7;
+    const degree = MAJOR.indexOf(((m - tonic) % 12 + 12) % 12);
+    if (degree < 0) return m + 4;
+    const up = MAJOR[(degree + 2) % 7] + (degree + 2 >= 7 ? 12 : 0) - MAJOR[degree];
+    return m + up;
+  };
+  return melody.map((n2) => ({ ...n2, midi: Math.min(96, Math.max(36, shift(n2.midi))) }));
+}
+function duetVoice(duet, lead) {
+  if (duet.part === "double") {
+    const v = { ...defaultPatch(), ...lead };
+    return {
+      ...lead,
+      breath: clampParam("breath", v.breath + 0.055),
+      tenseness: clampParam("tenseness", v.tenseness - 0.035),
+      vibratoRate: clampParam("vibratoRate", v.vibratoRate * 0.95)
+    };
+  }
+  return (VOICE_PRESETS.find((v) => v.id === duet.voice) ?? VOICE_PRESETS.find((v) => v.id === "baritone")).voice;
+}
+function doubleTake({ events, length }) {
+  const take = events.slice();
+  for (let i = 0; i < take.length; i += 4) {
+    const t = events[i];
+    if (t > 0) take[i] = t + 0.016 + 6e-3 * Math.sin(3.7 * t);
+    if (events[i + 1] === PARAM_ID.pitch) {
+      const cents = -5 + 3 * Math.sin(4.1 * t);
+      take[i + 2] = clampParam("pitch", events[i + 2] * 2 ** (cents / 1200));
+    }
+  }
+  return { events: take, length };
+}
+var LEAD_GAIN = [0.76, 0.44];
+var PARTNER_GAIN = [0.44, 0.76];
+function mixDuet(lead, partner) {
+  const n2 = Math.max(lead[0].length, partner[0].length);
+  const mix = (ch) => {
+    const a = lead[ch], b = partner[ch];
+    const out = new Float32Array(n2);
+    for (let i = 0; i < n2; i++) out[i] = LEAD_GAIN[ch] * (a[i] ?? 0) + PARTNER_GAIN[ch] * (b[i] ?? 0);
+    return out;
+  };
+  return [mix(0), mix(1)];
+}
+function validateDuet(input, validateNotes) {
+  const base = newDuet();
+  if (input === void 0) return base;
+  if (!input || typeof input !== "object") throw new TypeError("song.duet must be an object");
+  const d = { ...base, ...input };
+  if (!DUET_PARTS.some(([id]) => id === d.part)) throw new TypeError(`song.duet.part must be one of ${DUET_PARTS.map((p) => p[0]).join(", ")}`);
+  if (typeof d.voice !== "string" || !VOICE_PRESETS.some((v) => v.id === d.voice)) throw new TypeError(`song.duet.voice must be a voice preset id (${VOICE_PRESETS.map((v) => v.id).join(", ")})`);
+  if (typeof d.lyrics !== "string" || d.lyrics.length > 2e3) throw new TypeError("song.duet.lyrics must be text up to 2000 characters");
+  return { part: d.part, voice: d.voice, notes: validateNotes(d.notes), lyrics: d.lyrics };
+}
+
 // src/core/beat.ts
 var BEAT_SOUNDS = [
   { id: "kick", label: "Kick", phones: "PE", length: 0.25, midi: 48, help: "p\u2032, an ejective: the larynx is the piston" },
@@ -2288,41 +2495,6 @@ function beatSong(beat) {
     words.push(`[${sound.phones}]`);
   });
   return { notes, lyrics: words.join(" ") };
-}
-
-// src/core/duet.ts
-var DUET_PARTS = [["off", "Off"], ["octaveBelow", "Octave below"], ["fifthBelow", "Fifth below"], ["thirdAbove", "Third above"], ["custom", "Written part"]];
-function newDuet() {
-  return { part: "off", voice: "baritone", notes: [], lyrics: "" };
-}
-var MAJOR = [0, 2, 4, 5, 7, 9, 11];
-function duetNotes(melody, duet) {
-  if (duet.part === "off") return [];
-  if (duet.part === "custom") return duet.notes;
-  const sorted = [...melody].sort((a, b) => a.start - b.start);
-  const tonic = sorted.length ? (sorted[sorted.length - 1].midi % 12 + 12) % 12 : 0;
-  const shift = (m) => {
-    if (duet.part === "octaveBelow") return m - 12;
-    if (duet.part === "fifthBelow") return m - 7;
-    const degree = MAJOR.indexOf(((m - tonic) % 12 + 12) % 12);
-    if (degree < 0) return m + 4;
-    const up = MAJOR[(degree + 2) % 7] + (degree + 2 >= 7 ? 12 : 0) - MAJOR[degree];
-    return m + up;
-  };
-  return melody.map((n2) => ({ ...n2, midi: Math.min(96, Math.max(36, shift(n2.midi))) }));
-}
-function duetVoice(duet) {
-  return (VOICE_PRESETS.find((v) => v.id === duet.voice) ?? VOICE_PRESETS.find((v) => v.id === "baritone")).voice;
-}
-function validateDuet(input, validateNotes) {
-  const base = newDuet();
-  if (input === void 0) return base;
-  if (!input || typeof input !== "object") throw new TypeError("song.duet must be an object");
-  const d = { ...base, ...input };
-  if (!DUET_PARTS.some(([id]) => id === d.part)) throw new TypeError(`song.duet.part must be one of ${DUET_PARTS.map((p) => p[0]).join(", ")}`);
-  if (typeof d.voice !== "string" || !VOICE_PRESETS.some((v) => v.id === d.voice)) throw new TypeError(`song.duet.voice must be a voice preset id (${VOICE_PRESETS.map((v) => v.id).join(", ")})`);
-  if (typeof d.lyrics !== "string" || d.lyrics.length > 2e3) throw new TypeError("song.duet.lyrics must be text up to 2000 characters");
-  return { part: d.part, voice: d.voice, notes: validateNotes(d.notes), lyrics: d.lyrics };
 }
 
 // src/core/takes.ts
@@ -2591,6 +2763,14 @@ var SILLY_SONG = {
   style: "cartoon",
   duet: newDuet()
 };
+var STARS_SONG = {
+  bpm: 82,
+  lyrics: "Stay with me - till the stars fade, hold my hand - in the soft moon light",
+  notes: readMelody("E4:1 G4:0.5 A4:1.5 C5:0.75 B4:0.5 A4:0.25 G4:1 E4:1.75 r:0.75 D4:0.5 E4:0.5 A4:1.5 G4:1 E4:0.25 D4:0.25 F4:0.75 E4:0.75 C4:2.5"),
+  loop: false,
+  style: "natural",
+  duet: { ...newDuet(), part: "double" }
+};
 function newProject(name = "Untitled voice") {
   return {
     version: 2,
@@ -2682,9 +2862,9 @@ function duetScore(project2, lexicon2) {
   const duet = project2.song.duet;
   const notes = duetNotes(project2.song.notes, duet);
   if (!notes.length) return null;
-  const voice = { ...SIGNATURE, ...duetVoice(duet) };
+  const voice = duetVoice(duet, project2.voice);
   const plan = planSong(notes, duet.part === "custom" && duet.lyrics ? duet.lyrics : project2.song.lyrics, lexicon2, { bpm: project2.song.bpm, voice, style: project2.song.style, directions: duet.part === "custom" && duet.lyrics ? void 0 : project2.song.directions });
-  return { score: plan.score, voice };
+  return { score: duet.part === "double" ? doubleTake(plan.score) : plan.score, voice };
 }
 function projectScore(project2, lexicon2, mode2 = project2.mode) {
   if (mode2 === "ensemble") throw new Error("Use planEnsemble for a multi-singer arrangement.");
@@ -2696,7 +2876,7 @@ function projectScore(project2, lexicon2, mode2 = project2.mode) {
     const take = project2.takes?.find((t) => t.id === project2.activeTake);
     if (take) return { score: planTake(take, lexicon2).score, warnings: [] };
     const plan = planSong(project2.song.notes, project2.song.lyrics, lexicon2, { bpm: project2.song.bpm, voice: project2.voice, style: project2.song.style, directions: project2.song.directions });
-    return { score: plan.score, warnings: plan.warnings };
+    return { score: plan.score, warnings: plan.warnings, cues: plan.cues };
   }
   if (mode2 === "beat") {
     const { notes, lyrics } = beatSong(project2.beat);
@@ -3063,13 +3243,13 @@ function temposOf(root) {
     else if (e.name === "metronome") {
       const perMinute = /\d+(\.\d+)?/.exec(textOf(kid(e, "per-minute")))?.[0];
       if (!perMinute) return;
-      const unit = BEAT_UNITS[textOf(kid(e, "beat-unit"))] ?? 1;
+      const unit2 = BEAT_UNITS[textOf(kid(e, "beat-unit"))] ?? 1;
       let dots = 0;
       for (const k of e.kids) {
         if (k.name === "per-minute") break;
         if (k.name === "beat-unit-dot") dots++;
       }
-      add(Number(perMinute) * unit * (2 - Math.pow(0.5, Math.min(dots, 4))));
+      add(Number(perMinute) * unit2 * (2 - Math.pow(0.5, Math.min(dots, 4))));
     }
   });
   return out;
@@ -3412,12 +3592,12 @@ function importMidi(bytes, opts = {}) {
   if (chosen < 0) chosen = pitched.reduce((best, notes2, k) => notes2.length > pitched[best].length ? k : best, 0);
   let notes = pitched[chosen];
   if (!notes.length && tracks[chosen].notes.length) warnings2.push("The chosen track only has percussion; nothing was imported.");
-  const channels = /* @__PURE__ */ new Map();
-  for (const n2 of notes) channels.set(n2.channel, (channels.get(n2.channel) ?? 0) + 1);
-  if (channels.size > 1) {
-    const keep = [...channels].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+  const channels2 = /* @__PURE__ */ new Map();
+  for (const n2 of notes) channels2.set(n2.channel, (channels2.get(n2.channel) ?? 0) + 1);
+  if (channels2.size > 1) {
+    const keep = [...channels2].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
     notes = notes.filter((n2) => n2.channel === keep);
-    warnings2.push(`The track uses ${channels.size} channels; channel ${keep + 1} was kept and the rest dropped.`);
+    warnings2.push(`The track uses ${channels2.size} channels; channel ${keep + 1} was kept and the rest dropped.`);
   }
   notes = [...notes].sort((a, b) => a.tick - b.tick || b.midi - a.midi);
   const line = notes.filter((n2, k) => k === 0 || n2.tick !== notes[k - 1].tick);
@@ -3560,9 +3740,9 @@ async function importScoreFile(name, bytes, opts = {}) {
 }
 
 // src/core/wav.ts
-function encodeWav(channels, sampleRate) {
-  const n2 = channels[0]?.length ?? 0;
-  const ch = channels.length;
+function encodeWav(channels2, sampleRate) {
+  const n2 = channels2[0]?.length ?? 0;
+  const ch = channels2.length;
   const bytes = new Uint8Array(44 + n2 * ch * 2);
   const view = new DataView(bytes.buffer);
   const text = (offset, s) => [...s].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
@@ -3582,7 +3762,7 @@ function encodeWav(channels, sampleRate) {
   let o = 44;
   for (let i = 0; i < n2; i++) {
     for (let c = 0; c < ch; c++) {
-      const v = channels[c][i];
+      const v = channels2[c][i];
       const s = Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
       view.setInt16(o, Math.round(s * 32767), true);
       o += 2;
@@ -3590,14 +3770,18 @@ function encodeWav(channels, sampleRate) {
   }
   return bytes;
 }
-function measure(x) {
+function measure(...channels2) {
   let peak = 0;
   let sum = 0;
-  for (const v of x) {
-    peak = Math.max(peak, Math.abs(v));
-    sum += v * v;
+  let count = 0;
+  for (const samples of channels2) {
+    for (const v of samples) {
+      peak = Math.max(peak, Math.abs(v));
+      sum += v * v;
+    }
+    count += samples.length;
   }
-  return { peak, rms: Math.sqrt(sum / Math.max(1, x.length)) };
+  return { peak, rms: Math.sqrt(sum / Math.max(1, count)) };
 }
 
 // src/cli/render.ts
@@ -3645,6 +3829,7 @@ var lexicon = decodeLexicon(gunzipSync(readFileSync(join(here, "lexicon.txt.gz")
 var module = new WebAssembly.Module(readFileSync(join(here, "voice_lab_engine.wasm")));
 var seed = Number(args.get("seed") || 1);
 var started = performance.now();
+var mono = args.get("channels") === "1";
 var left;
 var right;
 var resets;
@@ -3664,20 +3849,16 @@ if (mode === "ensemble") {
   resets = engine.state()[15];
   const second = mode === "sing" ? duetScore(project, lexicon) : null;
   if (second) {
-    const [l2, r2] = renderScore(new Engine(module, rate, seed + 1), second.score, second.voice);
-    const n2 = Math.max(left.length, l2.length);
-    const mix = (a, b) => {
-      const out = new Float32Array(n2);
-      for (let i = 0; i < n2; i++) out[i] = 0.72 * ((a[i] ?? 0) + (b[i] ?? 0));
-      return out;
-    };
-    [left, right] = [mix(left, l2), mix(right, r2)];
+    const partner = new Engine(module, rate, seed + 1);
+    [left, right] = mixDuet([left, right], renderScore(partner, second.score, second.voice));
+    resets += partner.state()[15];
   }
 }
 var elapsed = (performance.now() - started) / 1e3;
-var mono = args.get("channels") === "1";
-writeFileSync(output, encodeWav(mono ? [left] : [left, right], rate));
-var stats = measure(left);
+if (mono) for (let i = 0; i < left.length; i++) left[i] = (left[i] + right[i]) / 2;
+var channels = mono ? [left] : [left, right];
+writeFileSync(output, encodeWav(channels, rate));
+var stats = measure(...channels);
 process.stdout.write(JSON.stringify({
   ok: true,
   output,

@@ -1,5 +1,5 @@
 name: hermes-voice-lab
-version: "0.7.0"
+version: "0.8.0"
 description: "Play a physically modeled voice in Hermes Desktop. Shape vowels, explore the 3D airway, layer loops and sing with Hermes."
 author: "Hermes Voice Lab contributors"
 license: MIT

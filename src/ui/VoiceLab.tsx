@@ -300,8 +300,7 @@ export default function VoiceLab({bridge, theme}: Props) {
       performanceController.play({score, cues});
       return;
     }
-    const {score} = projectScore(source, lexicon, mode);
-    const cues = mode === 'sing' ? planSong(source.song.notes, source.song.lyrics, lexicon, {bpm: source.song.bpm, voice: source.voice, style: source.song.style}).cues : [];
+    const {score, cues} = projectScore(source, lexicon, mode);
     performanceController.play({
       score: mode === 'beat' && source.beat.loop ? {...score, length: source.beat.steps.length * 15 / source.beat.bpm} : score,
       cues, loop: mode === 'beat' ? source.beat.loop : mode === 'sing' && source.song.loop,

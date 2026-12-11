@@ -1,5 +1,20 @@
 # Validation
 
+## Speech and singing (0.8.0)
+
+Listen to [a spoken question](media/rain.wav), [the double-tracked lead](media/till-the-stars-fade.wav) and [the trio](media/till-the-stars-fade-trio.wav). Both song renders use the [same project](media/till-the-stars-fade.voicelab.json) at 82 BPM. The lead in Sing and the three parts in Clip studio are separately editable.
+
+```sh
+song=docs/media/till-the-stars-fade.voicelab.json
+node plugin/runtime/render.mjs --project "$song" --mode sing --output lead.wav
+node plugin/runtime/render.mjs --project "$song" --mode ensemble --output trio.wav
+```
+
+- `npm run test:browser` selects the example, changes voices, plays the score, loads the project from disk and exports both versions from Chromium. It compares each stereo WAV byte for byte with its 48 kHz CLI render.
+- `npm test` checks pitch motion against a fixed seed, vowel timing across tied notes, straight-tone controls, the live register change, stereo placement, the mono fold-down and project validation in Python and TypeScript. A 2,000-note score exceeds the initial engine allocation. Its test compresses the timeline to check the final pitch and gate release in one audio block.
+- The extracted 0.8.0 archive passed `hermes plugins validate` in a temporary profile and reproduced both WAVs byte for byte. A Chromium smoke test of the bundled Desktop plugin used a simulated SDK. Native Desktop, live gateway and physical MIDI checks remain separate.
+- The listening pass covered speech, low and high solo lines, a duet and a trio. For comparisons with the previous prototype, each pair used the same words and notes and matched integrated loudness within 0.01 LU. These are development checks. The historical recognition scores and listener studies below do not rate this revision.
+
 ## Instrument and loop deck (0.7.0)
 
 The current checks use the shipped WebAssembly engine. Run `npm ci` and `npm run build` before testing. The engine tests also need Rust.

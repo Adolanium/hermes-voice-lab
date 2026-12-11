@@ -8,7 +8,7 @@ import {midiToHz, noteName, type ParamName, type Patch} from '../core/params';
 import {PHONEMES, isVowel} from '../core/phonemes';
 import {bodyAt, bodyPosition, VOWEL_PRESETS} from '../core/presets';
 import {morphVowel, VOWEL_ANCHORS} from '../performance/vowels';
-import {LIMITS, SILLY_SONG, songFromScore, type Project} from '../core/project';
+import {LIMITS, SILLY_SONG, STARS_SONG, songFromScore, type Project} from '../core/project';
 import {importScoreFile} from '../core/score-import';
 import {DUET_PARTS, type DuetPart} from '../core/duet';
 import {VOICE_PRESETS as ALL_VOICES} from '../core/presets';
@@ -465,6 +465,7 @@ interface SingProps {
   onRemoveTake: () => void;
   project: Project;
   plan: SongPlan | null;
+  onVoice: (p: Patch) => void;
   onChange: (s: Partial<Project['song']>) => void;
   onSing: () => void;
   onStop: () => void;
@@ -483,7 +484,7 @@ const HIGH = 84;
 const ROW = 13;
 const BEAT = 46;
 
-export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan, onChange, onSing, onStop, playing, position, ready, onPreviewNote, liveSing, onLiveSing, nextSyllable, onLiveRestart}: SingProps) {
+export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan, onVoice, onChange, onSing, onStop, playing, position, ready, onPreviewNote, liveSing, onLiveSing, nextSyllable, onLiveRestart}: SingProps) {
   const song = project.song;
   const [selected, setSelected] = useState<number | null>(null);
   const words = useMemo(() => lyricWords(song.lyrics), [song.lyrics]);
@@ -666,19 +667,29 @@ export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan
             title="Yodel: high notes flip to falsetto, low notes stay in chest voice, and the leaps between them snap">Yodel</button>
           <button className={`hvl-btn ${liveSing ? 'is-on' : ''}`} onClick={() => onLiveSing(!liveSing)} aria-pressed={liveSing}
             title="Live: each key you press (keyboard, computer keys or MIDI) sings the next syllable of the lyrics, held until you let go">Live</button>
-          {!project.activeTake && <label className="hvl-note" title="A second singer with their own body and voice">Duet{' '}
-            <select className="hvl-input" style={{height: 28}} value={song.duet.part} onChange={e => onChange({duet: {...song.duet, part: e.target.value as DuetPart}})}>
+          {!project.activeTake && <label className="hvl-note" title="Double the lead or add a harmony singer">Duet{' '}
+            <select className="hvl-input" style={{height: 28}} aria-label="Duet" value={song.duet.part} onChange={e => onChange({duet: {...song.duet, part: e.target.value as DuetPart}})}>
               {DUET_PARTS.filter(([id]) => id !== 'custom' || song.duet.part === 'custom').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>}
-          {!project.activeTake && song.duet.part !== 'off' && (
+          {!project.activeTake && song.duet.part !== 'off' && song.duet.part !== 'double' && (
             <select className="hvl-input" style={{height: 28}} aria-label="Second singer's voice" value={song.duet.voice} onChange={e => onChange({duet: {...song.duet, voice: e.target.value}})}>
               {ALL_VOICES.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
           )}
           {liveSing && <span className="hvl-note" aria-live="polite">Next: <b>{nextSyllable}</b> <button className="hvl-btn is-ghost" onClick={onLiveRestart} title="Back to the first syllable">↺</button></span>}
-          <button className="hvl-btn is-ghost" onClick={() => { onChange({...SILLY_SONG, directions: [], notes: SILLY_SONG.notes.map(n => ({...n}))}); setSelected(null); }}
-            title="Load the novelty demo song">Silly song</button>
+          <select className="hvl-input hvl-examples" aria-label="Load example song" title="Replace the current score with an example" value="" onChange={e => {
+            const example = e.target.value === 'stars' ? STARS_SONG : SILLY_SONG;
+            onChange({...example, directions: [], notes: example.notes.map(n => ({...n}))});
+            setSelected(null);
+            setWordIndex(null);
+            setImportNote('');
+            onLiveRestart();
+          }}>
+            <option value="" disabled>Examples</option>
+            <option value="stars">Till the Stars Fade</option>
+            <option value="silly">Silly song</option>
+          </select>
           <button className="hvl-btn is-ghost" onClick={() => scoreInput.current?.click()} title="Import a melody and its lyrics from a MusicXML (.musicxml, .mxl) or MIDI file">Import score</button>
           <input ref={scoreInput} type="file" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar" style={{display: 'none'}} aria-label="Score file"
             onChange={e => { void importScore(e.target.files?.[0]); e.target.value = ''; }} />
@@ -704,6 +715,11 @@ export function SingPanel({project, partName, onPart, onTake, onRemoveTake, plan
             <option key={v} value={v}>{v === 0 ? 'At onset' : v === 1 ? 'Straight' : `After ${Math.round(v * 100)}%`}</option>)}
         </select></label>
         {undo && undo.after === song.directions && <button className="hvl-btn is-ghost" onClick={() => {onChange({directions: undo.before}); setUndo(null);}}>Undo direction</button>}
+      </div>}
+      {!project.activeTake && <div className="hvl-delivery" role="group" aria-label="Singing voice">
+        <Slider name="humanize" value={project.voice.humanize!} onChange={humanize => onVoice({humanize})} />
+        <Slider name="vibratoDepth" label="Vibrato depth" value={project.voice.vibratoDepth!} onChange={vibratoDepth => onVoice({vibratoDepth})} />
+        <Slider name="space" value={project.voice.space!} onChange={space => onVoice({space})} />
       </div>}
       {importNote && <div className="hvl-note" role="status">{importNote}</div>}
       <div className="hvl-roll" onContextMenu={e => e.preventDefault()}

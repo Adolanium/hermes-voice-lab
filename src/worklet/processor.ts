@@ -18,7 +18,7 @@ type Message =
   | {type: 'set'; name: ParamName; value: number; tau?: number}
   | {type: 'patch'; patch: Patch; tau?: number}
   | {type: 'jump'; patch: Patch}
-  | {type: 'score'; events: Float32Array; length: number; loop?: boolean}
+  | {type: 'score'; events: Float32Array; length: number; loop?: boolean; mix?: readonly [number, number]}
   | {type: 'stop'}
   | {type: 'silence'}
   | {type: 'dispose'};
@@ -26,6 +26,7 @@ type Message =
 class VoiceProcessor extends AudioWorkletProcessor {
   private engine: Engine;
   private alive = true;
+  private mix?: readonly [number, number];
   private frames = 0;
   private sent = 0;
   private readonly every: number;
@@ -60,17 +61,21 @@ class VoiceProcessor extends AudioWorkletProcessor {
       case 'score': {
         const score: Score = {events: m.events, length: m.length};
         this.engine.loadScore(score);
+        this.mix = m.mix;
         this.engine.play(!!m.loop);
         break;
       }
       case 'stop':
+        this.mix = undefined;
         this.engine.stop();
         break;
       case 'silence':
+        this.mix = undefined;
         this.engine.stop();
         this.engine.set('gate', 0, 15);
         break;
       case 'dispose':
+        this.mix = undefined;
         this.engine.stop();
         this.alive = false;
         this.port.onmessage = null;
@@ -83,8 +88,15 @@ class VoiceProcessor extends AudioWorkletProcessor {
     if (!this.alive || !out || !out[0]) return this.alive;
     const n = out[0].length;
     const [l, r] = this.engine.render(n);
-    out[0].set(l);
-    if (out[1]) out[1].set(r);
+    if (this.mix && out[1]) {
+      for (let i = 0; i < n; i++) {
+        out[0][i] = l[i] * this.mix[0];
+        out[1][i] = r[i] * this.mix[1];
+      }
+    } else {
+      out[0].set(l);
+      if (out[1]) out[1].set(r);
+    }
     this.frames += n;
     if (this.frames - this.sent >= this.every) {
       this.sent = this.frames;

@@ -46,7 +46,7 @@ const META: Record<ParamName, [string, string, ParamSpec['group'], string]> = {
   tractLength: ['Tract length', 'cm', 'tract', 'Overall vocal tract length (size), excluding lip protrusion.'],
   throat: ['Throat', '', 'tract', 'Pharynx width (tongue root). Wider is darker and warmer.'],
   gain: ['Output', '', 'output', 'Output level.'],
-  humanize: ['Humanize', '', 'source', 'Jitter, shimmer and slow pitch drift.'],
+  humanize: ['Humanize', '', 'source', 'Jitter, shimmer, slow pitch drift and expressive changes in tone and breath.'],
   space: ['Room', '', 'output', 'Small room reverberation.'],
   lateral: ['Lateral', '', 'internal', 'Side channel around the tongue tip for l.'],
   rhotic: ['Rhotic', '', 'tract', 'Bunched-r narrowing of pharynx and palate; lowers F3.'],

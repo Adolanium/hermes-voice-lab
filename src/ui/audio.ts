@@ -3,6 +3,7 @@
  * torn down completely on dispose. Only one window sounds at a time: starting
  * playback broadcasts a claim that silences the others.
  */
+import {LEAD_GAIN, PARTNER_GAIN, mixDuet} from '../core/duet';
 import {Engine, renderInto, renderScore, type Score} from '../core/engine';
 import {PARAM_NAMES, type ParamName, type Patch} from '../core/params';
 import {encodeWav, measure} from '../core/wav';
@@ -192,8 +193,8 @@ export class VoiceAudio {
     const a = score.events.slice();
     const b = second.score.events.slice();
     const length = Math.max(score.length, second.score.length);
-    this.post({type: 'score', events: a, length, loop}, [a.buffer]);
-    this.partner.port.postMessage({type: 'score', events: b, length, loop}, [b.buffer]);
+    this.post({type: 'score', events: a, length, loop, mix: LEAD_GAIN}, [a.buffer]);
+    this.partner.port.postMessage({type: 'score', events: b, length, loop, mix: PARTNER_GAIN}, [b.buffer]);
   }
   stopScore() {
     this.post({type: 'stop'});
@@ -267,12 +268,11 @@ export async function renderWav(score: Score, patch: Patch, sampleRate = 48000, 
   const engine = new Engine(engineModule(), sampleRate, 1);
   // renderScore is synchronous; render in chunks by splitting the work.
   const leadFrames = Math.ceil((score.length + 0.6) * sampleRate);
-  const total = Math.max(leadFrames, second ? Math.ceil((second.score.length + 0.6) * sampleRate) : 0);
   engine.jumpAll(patch);
   engine.loadScore(score);
   engine.play(false);
-  const left = new Float32Array(total);
-  const right = new Float32Array(total);
+  let left: Float32Array = new Float32Array(leadFrames);
+  let right: Float32Array = new Float32Array(leadFrames);
   for (let at = 0; at < leadFrames;) {
     const sliceEnd = Math.min(leadFrames, at + sampleRate);
     renderInto(engine, left, right, at, sliceEnd);
@@ -282,13 +282,10 @@ export async function renderWav(score: Score, patch: Patch, sampleRate = 48000, 
   }
   if (second) {
     // A duet: the second singer from a second engine, mixed in.
-    const [l2, r2] = renderScore(new Engine(engineModule(), sampleRate, 2), second.score, second.voice);
-    for (let i = 0; i < total; i++) {
-      left[i] = 0.72 * (left[i] + (l2[i] ?? 0));
-      right[i] = 0.72 * (right[i] + (r2[i] ?? 0));
-    }
+    const partner = renderScore(new Engine(engineModule(), sampleRate, 2), second.score, second.voice);
+    [left, right] = mixDuet([left, right], partner);
   }
-  return {bytes: encodeWav([left, right], sampleRate), seconds: total / sampleRate, ...measure(left)};
+  return {bytes: encodeWav([left, right], sampleRate), seconds: left.length / sampleRate, ...measure(left, right)};
 }
 
 export {renderScore, PARAM_NAMES};

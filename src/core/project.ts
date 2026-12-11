@@ -3,17 +3,17 @@
  * song (Sing). Shared by the desktop UI, the Node renderer and agent tools.
  */
 import {defaultPatch, PARAM_NAMES, validatePatch, type Patch} from './params';
-import {planSong, planSpeech, planSustain, type Note, type SongStyle} from './planner';
+import {planSong, planSpeech, planSustain, type LyricCue, type Note, type SongStyle} from './planner';
 import {SIGNATURE, VOWEL_PRESETS} from './presets';
 import type {Score} from './engine';
 import type {Lexicon} from './text';
 import type {ImportedScore} from './score-import';
 import {beatSong, newBeat, validateBeat, type Beat} from './beat';
-import {duetNotes, duetVoice, newDuet, validateDuet, type Duet} from './duet';
+import {doubleTake, duetNotes, duetVoice, newDuet, validateDuet, type Duet} from './duet';
 
 import {validateDirections, type WordDirection} from './direction';
 import {validateTakes, type JamTake} from './takes';
-import {validateEnsemble, type Ensemble} from './ensemble';
+import {readMelody, validateEnsemble, type Ensemble} from './ensemble';
 import {planShow} from './show';
 
 export type Mode = 'play' | 'speak' | 'sing' | 'beat' | 'ensemble';
@@ -70,6 +70,18 @@ export const SILLY_SONG: Project['song'] = {
   loop: false,
   style: 'cartoon',
   duet: newDuet(),
+};
+
+// Two four-beat bars per phrase. The held notes carry “me” and “hand”
+// across a pitch change, including the final /nd/ of “hand”.
+export const STARS_SONG: Project['song'] = {
+  bpm: 82,
+  lyrics: 'Stay with me - till the stars fade, hold my hand - in the soft moon light',
+  notes: readMelody('E4:1 G4:0.5 A4:1.5 C5:0.75 B4:0.5 A4:0.25 G4:1 E4:1.75 r:0.75 ' +
+    'D4:0.5 E4:0.5 A4:1.5 G4:1 E4:0.25 D4:0.25 F4:0.75 E4:0.75 C4:2.5'),
+  loop: false,
+  style: 'natural',
+  duet: {...newDuet(), part: 'double'},
 };
 
 export function newProject(name = 'Untitled voice'): Project {
@@ -175,13 +187,13 @@ export function duetScore(project: Project, lexicon: Lexicon): {score: Score; vo
   const duet = project.song.duet;
   const notes = duetNotes(project.song.notes, duet);
   if (!notes.length) return null;
-  const voice = {...SIGNATURE, ...duetVoice(duet)};
+  const voice = duetVoice(duet, project.voice);
   const plan = planSong(notes, duet.part === 'custom' && duet.lyrics ? duet.lyrics : project.song.lyrics, lexicon, {bpm: project.song.bpm, voice, style: project.song.style, directions: duet.part === 'custom' && duet.lyrics ? undefined : project.song.directions});
-  return {score: plan.score, voice};
+  return {score: duet.part === 'double' ? doubleTake(plan.score) : plan.score, voice};
 }
 
 /** Build the engine score for the project's current mode. */
-export function projectScore(project: Project, lexicon: Lexicon, mode: Mode = project.mode): {score: Score; warnings: string[]} {
+export function projectScore(project: Project, lexicon: Lexicon, mode: Mode = project.mode): {score: Score; warnings: string[]; cues?: LyricCue[]} {
   if (mode === 'ensemble') throw new Error('Use planEnsemble for a multi-singer arrangement.');
   if (mode === 'speak') {
     const plan = planSpeech(project.speech.text, lexicon, {voice: project.voice, rate: project.speech.rate, expression: project.speech.expression, phonemes: project.speech.phonemes});
@@ -191,7 +203,7 @@ export function projectScore(project: Project, lexicon: Lexicon, mode: Mode = pr
     const take = project.takes?.find(t => t.id === project.activeTake);
     if (take) return {score: planTake(take, lexicon).score, warnings: []};
     const plan = planSong(project.song.notes, project.song.lyrics, lexicon, {bpm: project.song.bpm, voice: project.voice, style: project.song.style, directions: project.song.directions});
-    return {score: plan.score, warnings: plan.warnings};
+    return {score: plan.score, warnings: plan.warnings, cues: plan.cues};
   }
   if (mode === 'beat') {
     const {notes, lyrics} = beatSong(project.beat);

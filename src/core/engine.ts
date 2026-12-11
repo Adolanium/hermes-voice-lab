@@ -33,6 +33,7 @@ interface Exports {
   engine_glottal_shape(points: number): number;
   score_staging(): number;
   score_capacity(): number;
+  score_reserve(count: number): number;
   score_load(count: number, length: number): number;
   score_play(loop: number): void;
   score_stop(): void;
@@ -121,9 +122,11 @@ export class Engine {
   get scoreCapacity(): number { return this.e.score_capacity(); }
 
   loadScore(score: Score): number {
-    const capacity = this.scoreCapacity;
-    const count = Math.min(capacity, score.events.length / 4);
-    this.f32(this.e.score_staging(), count * 4).set(score.events.subarray(0, count * 4));
+    const count = score.events.length / 4;
+    if (count > this.scoreCapacity && this.e.score_reserve(count) < count) {
+      throw new RangeError('Too many gestures in this score. Split the song into shorter sections.');
+    }
+    this.f32(this.e.score_staging(), count * 4).set(score.events);
     return this.e.score_load(count, score.length);
   }
   play(loop = false) {
