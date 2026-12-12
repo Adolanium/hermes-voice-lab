@@ -4,7 +4,7 @@
 
 [Play in your browser](https://adolanium.github.io/hermes-voice-lab/) · [Hear the trio](docs/media/till-the-stars-fade-trio.wav) · [Hear the speaking voice](docs/media/rain.wav) · [Install in Hermes Desktop](#install) · [Build an offline copy](#offline-instrument)
 
-[![Voice Lab with the cutaway portrait, vowel pad, expression controls, three-octave keyboard and loop deck](docs/media/voice-lab-instrument.png)](https://adolanium.github.io/hermes-voice-lab/)
+[![Voice Lab playing G4 on the Signature voice, with the vocal tract, vowel pad, keyboard and loop deck visible](docs/media/voice-lab-instrument.png)](https://adolanium.github.io/hermes-voice-lab/)
 
 A Rust engine compiled to WebAssembly models the vocal folds, mouth and nose. The portrait and the sound respond to the same controls. Synthesis runs locally, with no voice samples, microphone or speech service. The default voice is an original fictional interpretation of Nous Girl.
 
@@ -18,11 +18,30 @@ Prefer to set the tempo by ear? Start with **Record**, play something and press 
 
 **Save the mix before closing the window or changing conversations.** The deck keeps audio in memory. **Save loop WAV** writes one cycle of the audible layers at the audio device’s sample rate. **Save project** keeps the editable instrument and score. **Export WAV** renders the selected project mode.
 
+<details>
+<summary>Explore the voice controls, pronunciation and beat sequencer</summary>
+
+In **Play**, select **Velvet** and open **Controls** to adjust the voice and recording chain.
+
+![Velvet voice controls for breath, vibrato, vocal quality, microphone distance and EQ](docs/media/voice-lab-play.png)
+
+In **Speak**, watch the pronunciation highlight move through [“Hello there. Can you hear the rain?”](docs/media/rain.wav)
+
+![Speak highlighting the first sound in “rain” as the tongue moves into position](docs/media/voice-lab-speak.png)
+
+In **Beat**, choose **Bounce** and press **Play** to follow the pattern across the 16 steps.
+
+![Bounce playing on the beat sequencer in the dark theme](docs/media/voice-lab-dark.png)
+
+</details>
+
 ## Sing *Till the Stars Fade*
 
 [Three voices](docs/media/till-the-stars-fade-trio.wav) · [Double-tracked lead](docs/media/till-the-stars-fade.wav) · [Editable project](docs/media/till-the-stars-fade.voicelab.json)
 
 Open the project with **Open project**. Press **Sing** for the lead, or open **Clip studio** and press **Play arrangement** for the trio. Try muting the bass and listening to the two upper voices on “hand.” The vowel moves across two pitches before both singers close the word together.
+
+![The Lyric voice singing “hand” with Double track selected and vibrato set to enter halfway through the word](docs/media/voice-lab-sing.png)
 
 To try the lead with your own voice settings, choose **Sing → Examples → Till the Stars Fade**. This replaces the current score. **Duet → Off** isolates the lead. **Double track** sings it twice with small differences in timing, pitch and breath, placing the takes on opposite sides of the stereo field. For a different color, try **Velvet** for a softer mezzo or **Belt** for a firmer attack.
 
@@ -37,6 +56,14 @@ Choose **3D airway** and drag to rotate, or focus the model and use the arrow ke
 ![The 3D airway during a held note, with a beat and an overdub on the loop deck](docs/media/voice-lab-airway-3d.png)
 
 Each ring shows the area of one acoustic section. Brightness follows the engine’s sound energy. The bend is schematic. **Analysis scopes** opens the area profile, spectrum, output waveform and glottal pulse.
+
+![Live analysis of a held G4 showing the airway, spectrum, waveform and glottal flow](docs/media/voice-lab-analysis.png)
+
+In **Controls**, raise **Tip closure** all the way and hold a key. Keep the tongue in place and raise **Nasal** to hear the same closure turn into a hum.
+
+| /d/ · Nasal port shut | /n/ · Nasal port open |
+|---|---|
+| ![The tongue seals the ridge and blocks airflow](docs/media/voice-lab-airway-sealed.png) | ![The tongue stays at the ridge while air flows through the nose](docs/media/voice-lab-airway-nasal.png) |
 
 ## Offline instrument
 
@@ -65,7 +92,7 @@ You need neither Rust nor npm: `plugin/` ships the compiled WebAssembly engine, 
 
 ## Clip studio
 
-[![Three singers performing Night Wire in a radio booth](docs/media/voice-lab-trio.jpg)](demo/clips/night-wire.mp4)
+[![Lead, Echo and Bass singing Night Wire together in Clip studio](docs/media/voice-lab-trio.jpg)](demo/clips/night-wire.mp4)
 
 [Watch *Night Wire*](demo/clips/night-wire.mp4) · [Watch Echo answer the lead](demo/clips/night-wire-call-and-response.mp4) · [Open the editable project](demo/clips/night-wire.voicelab.json)
 
@@ -78,13 +105,9 @@ Open **Clip studio** and play *Night Wire*. The lead, echo and bass enter separa
 ## More performances
 
 <details>
-<summary>Watch the agent jam, see earlier versions in Hermes Desktop and hear individual voices</summary>
-
-![Earlier Voice Lab interface in Hermes Desktop](docs/media/voice-lab-play.png)
+<summary>Watch live demos in Hermes Desktop and hear earlier voice renders</summary>
 
 **Jam with Hermes:** [20 s clip](docs/media/voice-lab-jam.mp4). You play a phrase on the keys and pause. Hermes Agent (here DeepSeek V4.1 Flash) writes a sung answer, and she sings it. The agent's thinking time is sped up 6× and 4×, and the clip says so.
-
-![Jam with Hermes: she sings the agent's answer](docs/media/voice-lab-jam.png)
 
 **Film:** [Voice Lab in Hermes Agent](docs/media/voice-lab-film.mp4) (88 s, 1080p). A real model (DeepSeek V4.1 Flash) writes a song and a beat for her, then the instrument, a jam with the agent, and the lounge act. Waits for the model are fast-forwarded, and the captions say by how much.
 
@@ -93,10 +116,6 @@ Open **Clip studio** and play *Night Wire*. The lead, echo and bass enter separa
 **Watch:** [Boop Bop, Live!](docs/media/boop-bop-song.mp4) (41 s, 1080p). She does a short lounge set: patter ("Hello, hello! Is this thing on?"), scat, a verse about her own tongue, lips, nose and jaw with the inside view open, a brag ("No samples. No auto tune. Just physics!"), a beatbox break and a bow. Sound and picture come from one offline engine run, frame by frame, so the mouth, the inside view and the floating words are in exact sync with the audio.
 
 **Earlier renders** (48 kHz mono): [phrase, Signature voice](docs/media/speech-signature.wav) · [song with lyrics](docs/media/song-signature.wav) · [Warm voice](docs/media/speech-warm.wav) · [Airy voice](docs/media/speech-airy.wav) · [vowel glide /ɑ i u o æ ɝ/](docs/media/vowels.wav)
-
-| Speak | Sing | Dark theme |
-|---|---|---|
-| ![Speak mode](docs/media/voice-lab-speak.png) | ![Sing mode](docs/media/voice-lab-sing.png) | ![Dark theme](docs/media/voice-lab-dark.png) |
 
 </details>
 
@@ -108,9 +127,6 @@ Open **Clip studio** and play *Night Wire*. The lead, echo and bass enter separa
 - **Beat.** Beatbox pads that sound the moment they are pressed, and a 16-step sequencer that also accepts 32-step patterns. One mouth plays one sound per step: kick (an ejective p′, the larynx as the piston), snare (pf), closed and open hats (ts), a click (the tongue's vacuum), a lip-trill bass and a hum. Presets, tempo and loop; Hermes can write patterns too. Lyrics can also contain bracketed phonemes such as `[T+S]`, sung as written.
 - **Bestiary.** Animal calls from physical sources. A songbird sings through a syrinx whose two sides can hold different notes, a short trachea and a beak that opens wider for higher notes. An elephant trumpets with lips buzzing into a two-metre trunk that loads the buzz like a brass instrument. A seal barks and an alligator bellows through the same kind of airway as ours, longer and growling. (A real bellow goes lower than this voice can.)
 - **Watch it work.** Inside the cutaway, the airway lights up with the sound energy the engine computes in each section, and air particles drift from the vocal folds to the lips at the modeled airflow. Seal the airway with the tongue tip, the back of the tongue or the lips and the air stops at the seal, the sound in front of it dies, and the voice falls silent. Lower the velum and the air and sound leave through the nose instead. A readout names the sound being made (nearest vowel, or the sealed or turbulent place for consonants) next to lip, narrowest and nasal-port areas in cm². A top-down view of the vocal folds, slowed 100×, opens and closes with the modeled glottal pulse.
-| Tongue tip sealed: the air stops at the seal | Velum lowered: air and sound leave through the nose |
-  |---|---|
-  | ![Sealed airway](docs/media/voice-lab-airway-sealed.png) | ![Nasal airway](docs/media/voice-lab-airway-nasal.png) |
 - **See it.** The cutaway shows the modeled mouth, tongue, throat and nasal path. The airway panel draws the area function the engine is using, the spectrum overlays the measured output on the modeled tract resonances (F1–F4), and the waveform and glottal-pulse panels show the output and the LF pulse. Panels are labeled *measured* or *model*.
 - **Shape the output.** The recording chain includes microphone distance (close adds the proximity bass, far is thinner, duller and roomier), a three-band EQ, a compressor and drive. At neutral settings it is bypassed and the voice is untouched; the default voice uses a +3 dB lift at 1.6 kHz, fitted to real speakers.
 - **Keep it.** Projects save with each conversation. Voice presets save per plugin. Projects can be saved to and opened from a folder you grant, and WAV export (48 kHz stereo) uses the same engine.
@@ -127,11 +143,13 @@ The agent tools take structured instructions. The engine does all timing and syn
 | `voice_lab_render` | Render the project, or a variation with temporary overrides, to WAV |
 | `voice_lab_jam` | Sing an answer to the phrase the user just played (`"melody"`, optional `"lyrics"`); she sings it at once and you can keep the matched exchange |
 
-Calls are scoped to the active conversation, so edits appear in that conversation's Voice Lab, where a toast offers to play them. Renders come back as normal Hermes media. Desktop shows them in a Voice Lab audio card with the rendered waveform:
+Calls are scoped to the active conversation, so edits appear in that conversation's Voice Lab, where a toast offers to play them. Renders come back as normal Hermes media. Desktop shows the waveform in an audio card. Select the example below to hear the line.
 
-![Voice Lab audio card in a chat](docs/media/voice-lab-chat-card.png)
+[![Desktop audio card showing the waveform for “Hello there. Can you hear the rain?”](docs/media/voice-lab-chat-card.png)](docs/media/rain.wav)
 
 **Jam with Hermes.** Press **Jam with Hermes** above the keyboard, play a short phrase (on the keys, computer keys or MIDI, singing lyrics with **Live** or not) and pause. Voice Lab writes the phrase down on a sixteenth-note grid at the song's tempo and sends it to the conversation as your turn (`🎹 Jam · I played C4:0.5 E4:1 r:0.5 G4:2 at 96 bpm. Your turn.`). The agent answers with `voice_lab_jam`, and she sings its answer straight away, with the words on the karaoke line. You trade phrases back and forth, and you can type to the agent in between ("bluesier", "answer in a minor key"). With a fast model the answer starts about 4–8 s after you stop playing. **Again** replays the last answer. Choose an exchange and press **Keep this take** to save both parts with their notes, rests, lyrics, tempos and voices. In **Sing**, switch between **Your call** and **Hermes’s reply** to edit either part. **Play take** and **Export WAV** perform the whole exchange. The main song stays available in the **Score** menu.
+
+![Jam with Hermes showing an example sung reply, the keyboard and the Keep this take button](docs/media/voice-lab-jam.png)
 
 **Direct a word.** In Sing, select a lyric on the piano roll or use **Direct word**. **Swell** builds through the longest vowel, **Slide in** approaches the first vowel from below, and **Vibrato** sets when vibrato enters. Repeated words have separate entries. **Undo direction** reverses the last edit. Hermes can do the same with `voice_lab_perform`, for example `{"mode":"sing","directions":[{"word":"stay","occurrence":2,"vibratoAt":0.5}]}`. A jam reply returns a turn ID. Pass it as `keep_turn` while Voice Lab is open to save and direct the exchange in one call.
 
