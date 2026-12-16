@@ -62,7 +62,7 @@ class VoiceLabTTS(TTSProvider):
             speed = extra.get("speed")
             if speed:
                 argv += ["--speed", str(max(0.4, min(2.5, float(speed))))]
-            run = subprocess.run(argv, capture_output=True, text=True, timeout=vb.RENDER_TIMEOUT, check=False)
+            run = subprocess.run(argv, capture_output=True, encoding="utf-8", timeout=vb.RENDER_TIMEOUT, check=False)
             if run.returncode or not out.is_file():
                 raise RuntimeError(f"Voice Lab speech failed: {run.stderr.strip()[-500:]}")
             data = out.read_bytes()[44:]
