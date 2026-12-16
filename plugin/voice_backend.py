@@ -33,7 +33,7 @@ RENDER_TIMEOUT = 120
 
 @lru_cache(maxsize=1)
 def catalog() -> dict:
-    return json.loads((RUNTIME / "catalog.json").read_text())
+    return json.loads((RUNTIME / "catalog.json").read_text(encoding="utf-8"))
 
 
 def _params() -> dict[str, dict]:
@@ -428,7 +428,7 @@ def render_project(session_id: str | None, project: dict, mode: str | None = Non
         source = Path(tmp) / "project.json"
         source.write_text(json.dumps(project, allow_nan=False))
         argv = [node, str(RUNTIME / "render.mjs"), "--project", str(source), "--output", str(output), "--mode", mode, *(extra or [])]
-        run = subprocess.run(argv, capture_output=True, text=True, timeout=RENDER_TIMEOUT, check=False)
+        run = subprocess.run(argv, capture_output=True, encoding="utf-8", timeout=RENDER_TIMEOUT, check=False)
     if run.returncode:
         raise RuntimeError(f"Renderer failed: {run.stderr.strip()[-1500:]}")
     if not output.is_file() or output.stat().st_size <= 44:
@@ -446,7 +446,7 @@ def render_text(text: str, output: Path, *, voice: str = "signature", speed: flo
     argv = [node, str(RUNTIME / "render.mjs"), "--text", text, "--output", str(output), "--voice", voice, "--channels", "1"]
     if speed is not None:
         argv += ["--speed", str(max(0.4, min(2.5, float(speed))))]
-    run = subprocess.run(argv, capture_output=True, text=True, timeout=RENDER_TIMEOUT, check=False)
+    run = subprocess.run(argv, capture_output=True, encoding="utf-8", timeout=RENDER_TIMEOUT, check=False)
     if run.returncode or not output.is_file():
         raise RuntimeError(f"Voice Lab speech failed: {run.stderr.strip()[-800:]}")
     return json.loads(run.stdout.strip().splitlines()[-1])
