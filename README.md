@@ -88,7 +88,7 @@ hermes plugins install Adolanium/hermes-voice-lab/plugin --enable
 
 Hermes warns that this is a custom source, not from the Hermes catalog. Update with `hermes plugins update hermes-voice-lab` and restart the gateway (until it restarts, it keeps the old backend, which refuses projects saved by the new UI), remove with `hermes plugins remove hermes-voice-lab`. Without Git, copy the `plugin/` folder to `$HERMES_HOME/plugins/hermes-voice-lab/` by hand (or unpack the archive from `npm run package`) and run `hermes plugins enable hermes-voice-lab`.
 
-You need neither Rust nor npm: `plugin/` ships the compiled WebAssembly engine, the desktop bundle and the Node renderer. Agent-side rendering uses Node 20+, which the Hermes runtime provides. Sound starts when you interact with the instrument.
+Voice Lab needs Hermes 1.1.0 or later. You need neither Rust nor npm: `plugin/` ships the compiled WebAssembly engine, the desktop bundle and the Node renderer. Agent-side rendering uses Node 20+, which the Hermes runtime provides. Sound starts when you interact with the instrument.
 
 ## Clip studio
 
@@ -165,6 +165,7 @@ rustup target add wasm32-unknown-unknown    # Rust 1.98, pinned in rust-toolchai
 node scripts/build-engine.mjs              # engine → plugin/runtime/voice_lab_engine.wasm
 npm run build                              # plugin/runtime/render.mjs + plugin/desktop/plugin.js
 npm test && npm run test:engine && npm run typecheck   # BLESS=1 npm test re-blesses the golden renders after a deliberate sound change
+python -m pytest tests/test_plugin.py      # agent tools, speech provider and dashboard routes; needs Hermes 1.1+ in the environment
 npm run build:offline                      # release/voice-lab.html
 npx playwright install chromium            # once for browser tests
 npm run test:browser                       # test the offline instrument in Chromium

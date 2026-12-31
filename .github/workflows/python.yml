@@ -1,0 +1,45 @@
+# The Python side (agent tools, speech provider, dashboard routes) against the oldest Hermes
+# release it supports and a later one. It needs neither Rust nor npm.
+name: Python tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        hermes:
+          - { label: v1.1.0, ref: 064c0c9df2d1df27a813b5978bcd11fd757dcb2d }
+          - { label: v1.1.2, ref: d8778557d325ba4ad5c7da02ec9717c7e7b72e66 }
+    name: Hermes ${{ matrix.hermes.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: voice-lab
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ matrix.hermes.ref }}
+          path: hermes
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python -m pip install -e ./hermes pytest
+      - name: Tests
+        working-directory: voice-lab
+        env:
+          HERMES_HOME: ${{ runner.temp }}/hermes-home
+        run: python -m pytest tests/test_plugin.py -q
+      - name: Plugin validation
+        working-directory: hermes
+        env:
+          HERMES_HOME: ${{ runner.temp }}/hermes-home
+        run: python -m hermes_cli.main plugins validate "$GITHUB_WORKSPACE/voice-lab/plugin" --require-sdk

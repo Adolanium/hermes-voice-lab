@@ -18,6 +18,7 @@ import tempfile
 import threading
 import uuid
 import unicodedata
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,8 @@ PLUGIN_ID = "hermes-voice-lab"
 ROOT = Path(__file__).resolve().parent
 RUNTIME = ROOT / "runtime"
 _LOCK = threading.RLock()
+_data_root: Callable[[], Path] | None = None
+_emit: Callable[[str, dict], object] | None = None
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 MODES = ("play", "speak", "sing", "beat", "ensemble")
 RENDER_TIMEOUT = 120
@@ -40,15 +43,26 @@ def _params() -> dict[str, dict]:
     return {p["name"]: p for p in catalog()["params"]}
 
 
+def connect(data_root: Callable[[], Path], emit: Callable[[str, dict], object]) -> None:
+    """Say where projects are stored and how events reach Desktop. The agent and the dashboard
+    each load their own copy of this module, so each one calls this."""
+    global _data_root, _emit
+    _data_root, _emit = data_root, emit
+
+
 def _data_dir() -> Path:
-    from plugins.plugin_storage import plugin_data_dir
-    return plugin_data_dir(PLUGIN_ID)
+    if _data_root is None:
+        raise RuntimeError("Voice Lab storage is not connected")
+    path = _data_root()
+    path.parent.mkdir(exist_ok=True)  # Not parents=True: a deleted profile must not come back.
+    path.mkdir(exist_ok=True)
+    return path
 
 
 def _broadcast(event: str, payload: dict) -> None:
     try:
-        from hermes_cli.plugin_events import broadcast_plugin_event
-        broadcast_plugin_event(PLUGIN_ID, event, payload)
+        if _emit is not None:
+            _emit(event, payload)
     except Exception:  # Events accelerate the UI; storage stays authoritative.
         pass
 

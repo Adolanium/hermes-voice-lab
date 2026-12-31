@@ -20,7 +20,7 @@ The agent can play her too. It speaks lines, writes songs and beats, changes her
 hermes plugins install Adolanium/hermes-voice-lab/plugin --enable
 ```
 
-Restart the gateway, then enable **Voice Lab** in Hermes Desktop under **Capabilities → Plugins**. It needs Node.js on the gateway machine for the agent's WAV renders (the Desktop instrument runs without it).
+Restart the gateway, then enable **Voice Lab** in Hermes Desktop under **Capabilities → Plugins**. It needs Hermes 1.1.0 or later, and Node.js on the gateway machine for the agent's WAV renders (the Desktop instrument runs without it).
 
 ## Agent tools
 

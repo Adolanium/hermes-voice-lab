@@ -49,7 +49,7 @@ test('a kept exchange retains both parts and survives TypeScript and Python vali
     reply: {...part, voice: {...voice, breath: 0.55}, directions: [direction]}};
   const project = validateProject({...newProject(), mode: 'sing', takes: [take], activeTake: take.id});
   const roundtrip = JSON.parse(execFileSync('python3', ['-c',
-    'import sys,json;from plugin import voice_backend as v; print(json.dumps(v.validate_project(json.load(sys.stdin))))'],
+    'import sys,json;sys.path.insert(0,"plugin");import voice_backend as v; print(json.dumps(v.validate_project(json.load(sys.stdin))))'],
     {input: JSON.stringify(project), encoding: 'utf8'}));
   assert.deepEqual(validateProject(roundtrip), project);
   const show = planTake(take, lexicon);
@@ -85,41 +85,6 @@ test('a sung final d releases into breath, with the original timing for t, unrel
   }
   const speech = planSpeech('bad', lexicon);
   assert.ok(!speech.segments.some(s => s.sungFinalD));
-});
-
-test('agent keeps a matched turn once, edits its reply, and renders the saved take through the shipped CLI', () => {
-  const program = `
-import json, sys, tempfile
-from pathlib import Path
-from unittest.mock import patch
-from plugin import voice_backend as v, tool_get, tool_jam, tool_perform, tool_render
-take = json.load(sys.stdin)
-events = []
-def deliver(event, payload):
-    events.append(event)
-    if event == "jam.keep":
-        p = v.current_or_new("session")
-        p.update(takes=[take], activeTake=take["id"], mode="sing")
-        v.save_project("session", "main", p)
-def call(fn, **args):
-    return json.loads(fn(dict(session_id="session", **args)).splitlines()[0])
-with tempfile.TemporaryDirectory() as tmp, patch.object(v, "_data_dir", return_value=Path(tmp)), patch.object(v, "_broadcast", side_effect=deliver):
-    answer = call(tool_jam, turn_id=take["id"], melody="A4:1 r:1 B4:2", lyrics="stay stay")
-    assert answer["ok"] and answer["turn_id"] == take["id"]
-    edit = call(tool_perform, mode="sing", keep_turn=take["id"], directions=[dict(word="stay", occurrence=2, vibratoAt=0.5)])
-    assert edit["ok"] and edit["render"]["peak"] > 0 and Path(edit["render"]["path"]).is_file(), edit
-    result = call(tool_get)["project"]
-    assert result["takes"][0]["reply"]["directions"][0]["occurrence"] == 2 and len(result["takes"]) == 1
-    assert v.current_or_new("session")["takes"][0]["call"] == take["call"]
-    assert call(tool_perform, mode="sing", keep_turn=take["id"], render=False)["ok"]
-    assert events.count("jam.keep") == 1
-    bad = call(tool_perform, mode="sing", directions=[dict(word="missing", slide=True)])
-    assert not bad["ok"]
-    assert call(tool_render, mode="sing", variation={"breath": 0.35})["ok"]
-    assert call(tool_perform, mode="sing", directions=[dict(word="stay", occurrence=2)], render=False)["ok"]
-    assert not v.current_or_new("session")["takes"][0]["reply"].get("directions")
-`;
-  execFileSync('python3', ['-c', program], {input: JSON.stringify({id: 'turn', call: part, reply: part})});
 });
 
 test('slicing a take for browser export consumes the same frames as an offline WAV', () => {

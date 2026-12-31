@@ -92,7 +92,7 @@ test('double track follows the customized lead in a separate take without editin
   const project = validateProject(JSON.parse(document));
   assert.deepEqual(project.song, STARS_SONG);
   assert.deepEqual(project.voice, VOICE_PRESETS.find(p => p.id === 'lyric')!.voice);
-  const backend = execFileSync('python3', ['-c', 'import json, sys; from plugin.voice_backend import validate_project; print(json.dumps(validate_project(json.load(sys.stdin))))'], {input: document});
+  const backend = execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, "plugin"); from voice_backend import validate_project; print(json.dumps(validate_project(json.load(sys.stdin))))'], {input: document});
   assert.deepEqual(validateProject(JSON.parse(backend.toString())), project);
   project.voice.tractLength = 15.28;
   const before = structuredClone(project);
