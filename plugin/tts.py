@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
-from agent.tts_provider import TTSProvider
+from hermes_sdk.providers import TTSProvider
 
 from . import voice_backend as vb
 

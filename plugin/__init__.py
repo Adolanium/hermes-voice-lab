@@ -13,18 +13,25 @@ import time
 from pathlib import Path
 from subprocess import TimeoutExpired
 
+from hermes_sdk import Plugin, SetupContext
+
 from . import voice_backend as vb
+from .sdk_tools import declare
+from .tts import VoiceLabTTS
 
 PROJECT_ID = "main"
 
+plugin = Plugin()
 
-def _session(args: dict) -> str:
+
+@plugin.setup
+def _setup(ctx: SetupContext) -> None:
+    services = ctx.services
+    vb.connect(lambda: services.data_dir, services.events.emit)
+
+
+def _session(args: dict, current: str) -> str:
     """Active conversation id. An explicit id must match it when one is active."""
-    try:
-        from gateway.session_context import get_session_env
-        current = get_session_env("HERMES_SESSION_ID")
-    except Exception:
-        current = ""
     requested = args.get("session_id") or ""
     if current and requested and requested != current:
         raise ValueError("session_id does not match the active conversation")
@@ -62,9 +69,9 @@ def _media(result: dict) -> str:
 
 # ---- Tools -------------------------------------------------------------------
 
-def tool_get(args: dict, **_):
+def tool_get(args: dict, session_id: str = ""):
     try:
-        session = _session(args)
+        session = _session(args, session_id)
         project = vb.current_or_new(session)
         cat = vb.catalog()
         return _ok(session_id=session, project=_summary(project),
@@ -75,9 +82,9 @@ def tool_get(args: dict, **_):
         return _error(e)
 
 
-def tool_set_voice(args: dict, **_):
+def tool_set_voice(args: dict, session_id: str = ""):
     try:
-        session = _session(args)
+        session = _session(args, session_id)
         project = copy.deepcopy(vb.current_or_new(session))
         cat = vb.catalog()
         preset = args.get("preset")
@@ -157,9 +164,9 @@ def _keep_turn(session: str, turn_id: str) -> dict:
     raise ValueError("Could not confirm the take was saved. Open the conversation’s Voice Lab and check its jam exchanges.")
 
 
-def tool_perform(args: dict, **_):
+def tool_perform(args: dict, session_id: str = ""):
     try:
-        session = _session(args)
+        session = _session(args, session_id)
         project = copy.deepcopy(vb.current_or_new(session))
         mode = args.get("mode")
         if mode not in ("speak", "sing", "beat", "ensemble"):
@@ -267,9 +274,9 @@ def tool_perform(args: dict, **_):
         return _error(e)
 
 
-def tool_render(args: dict, **_):
+def tool_render(args: dict, session_id: str = ""):
     try:
-        session = _session(args)
+        session = _session(args, session_id)
         project = copy.deepcopy(vb.current_or_new(session))
         mode = args.get("mode") or project["mode"]
         variation = vb.validate_patch(args.get("variation") or {}, "variation")
@@ -294,10 +301,10 @@ def tool_render(args: dict, **_):
 JAM_NOTES, JAM_BEATS = 32, 32
 
 
-def tool_jam(args: dict, **_):
+def tool_jam(args: dict, session_id: str = ""):
     """Sing an answer to the user's phrase now. Nothing is saved: the open Voice Lab view sings it."""
     try:
-        session = _session(args)
+        session = _session(args, session_id)
         melody = args.get("melody")
         if not isinstance(melody, str) or not melody.strip():
             raise ValueError("melody is required, as NOTE:BEATS tokens such as 'E4:0.5 G4:0.5 A4:1'")
@@ -417,17 +424,10 @@ def _check():
     return vb.node_binary() is not None
 
 
-def register(ctx):
-    for name, description, handler, properties, required in TOOLS:
-        schema = {"name": name, "description": description,
-                  "parameters": {"type": "object", "properties": properties, "required": required, "additionalProperties": False}}
-        ctx.register_tool(name=name, toolset="voice_lab", schema=schema, handler=handler, check_fn=_check,
-                          description=description, emoji="🎙️")
-    register_tts = getattr(ctx, "register_tts_provider", None)
-    if register_tts:
-        try:
-            from .tts import VoiceLabTTS
-            register_tts(VoiceLabTTS())
-        except Exception:  # Optional surface; tools still work.
-            import logging
-            logging.getLogger(__name__).warning("Voice Lab TTS provider not registered", exc_info=True)
+for _name, _description, _handler, _properties, _required in TOOLS:
+    declare(plugin, {"name": _name, "description": _description,
+                     "parameters": {"type": "object", "properties": _properties, "required": _required, "additionalProperties": False}},
+            _handler, toolset="voice_lab", emoji="🎙️", available=_check)
+
+# Optional: Hermes may refuse a speech provider, and the tools still work without it.
+plugin.provider(VoiceLabTTS(), optional=True)

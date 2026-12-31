@@ -137,9 +137,10 @@ The deck belongs to a single Voice Lab view. Closing the audio context stops pla
 
 `scripts/build-offline.mjs` packs the standalone React entry, styles, runtime assets, stage artwork and notices into one HTML file. Chromium restricts blob worklet imports on local file origins, so this entry loads the embedded audio processor from a data URL when opened from disk. Hosted and Desktop builds use blob URLs.
 
-## Agent side (`__init__.py`, `voice_backend.py`, `tts.py`)
+## Agent side (`__init__.py`, `sdk_tools.py`, `voice_backend.py`, `tts.py`)
 
-- Tools default to the active conversation (`HERMES_SESSION_ID`) and refuse other conversations. IDs are validated against path traversal. Projects are written atomically under `plugin-data/hermes-voice-lab/sessions/<id>/`.
+- `__init__.py` declares the tools and the speech provider on a `hermes_sdk` `Plugin`. The agent and the dashboard load separate copies of `voice_backend.py`, so each passes in the data folder and the event sender with `connect()`.
+- Tools default to the active conversation (`ToolCall.session_id`) and refuse other conversations. IDs are validated against path traversal. Projects are written atomically under `plugin-data/hermes-voice-lab/sessions/<id>/`.
 - Rendering runs `node runtime/render.mjs` with a fixed argument list and a timeout, writes 48 kHz stereo WAVs under the conversation's `renders/` folder, and returns a standalone `MEDIA:` line.
 - `voice_lab_jam` checks the answer (at most 32 notes and 32 beats) and broadcasts it as the `plugin.hermes-voice-lab.jam` event instead of saving it. The open view sings it. The phrase going the other way is recorded by `src/performance/jam.ts` (the line the monophonic voice actually sang, newest held key first), written on a sixteenth grid, and sent with the gateway's `prompt.submit` to the focused live session after 1.4 s of silence.
 - `tts.py` registers the opt-in `voice-lab` provider (`synthesize` → WAV; `stream` → 24 kHz PCM).
